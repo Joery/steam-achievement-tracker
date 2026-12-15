@@ -1,0 +1,17 @@
+services:
+  sat:
+    build: .
+    cap_drop:
+      - ALL
+    container_name: steam-achievement-tracker
+    image: steam-achievement-tracker:latest
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges=true
+    volumes:
+      - sat-data:/data
+
+volumes:
+  sat-data:
