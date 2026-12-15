@@ -18,6 +18,7 @@ import (
 	"time"
 )
 
+//go:embed web/*.html web/css/* web/js/*
 var webFS embed.FS
 
 type SyncState struct {
