@@ -7,16 +7,20 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
 
 type App struct {
-	dir    string
-	mu     sync.Mutex
-	config *Config
-	db     Database
-	ctx    context.Context
+	dir           string
+	mu            sync.Mutex
+	config        *Config
+	db            Database
+	ctx           context.Context
+	sessions      map[string]Session
+	loginWindow   time.Time
+	loginAttempts int
 }
 
 func newApp(ctx context.Context, dir string) (*App, error) {
@@ -26,7 +30,7 @@ func newApp(ctx context.Context, dir string) (*App, error) {
 	if e := os.Chmod(dir, 0700); e != nil {
 		return nil, e
 	}
-	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, ctx: ctx}
+	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, sessions: map[string]Session{}, ctx: ctx}
 	var c Config
 	if e := readJSON(filepath.Join(dir, "config.json"), &c); e == nil {
 		if c.Version != 1 || !validSteamID(c.SteamID) || c.APIKey == "" || !validHex(c.PasswordHash, 64) || !validHex(c.PasswordSalt, 64) {
@@ -62,4 +66,39 @@ func (a *App) router() http.Handler {
 	})
 
 	return mux
+}
+
+func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.configured() {
+			http.Redirect(w, r, "/setup", 303)
+			return
+		}
+		s, ok := a.session(r)
+		if !ok {
+			http.Redirect(w, r, "/login", 303)
+			return
+		}
+		if r.Method == "POST" {
+			r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
+			var e error
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				e = r.ParseMultipartForm(1 << 20)
+				if r.MultipartForm != nil {
+					defer r.MultipartForm.RemoveAll()
+				}
+			} else {
+				e = r.ParseForm()
+			}
+			if e != nil {
+				http.Error(w, "Invalid or oversized request", 400)
+				return
+			}
+			if s.CSRF != r.FormValue("csrf") {
+				http.Error(w, "Invalid form token", 403)
+				return
+			}
+		}
+		next(w, r, s)
+	}
 }
