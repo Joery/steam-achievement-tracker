@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -146,4 +147,60 @@ func waitForTestSync(t *testing.T, a *App) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("Initial sync did not finish")
+}
+
+func TestCompletionLifecycle(t *testing.T) {
+	var stage atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("cachebuster") == "" {
+			t.Error("Missing cachebuster")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			if stage.Load() == 0 {
+				fmt.Fprint(w, `{"game":{"gameName":"Test","availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+			} else {
+				fmt.Fprint(w, `{"game":{"gameName":"Test","availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+			}
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			switch stage.Load() {
+			case 0, 1:
+				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1704067200}]}}`)
+			case 2:
+				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1704067200},{"apiname":"b","achieved":1,"unlocktime":1767225600}]}}`)
+			default:
+				w.WriteHeader(403)
+			}
+		default:
+			t.Error("Unexpected path", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	c := Config{APIKey: "test", SteamID: "76561198000000000"}
+	ctx := context.Background()
+	g, e := s.stats(ctx, c, "123", Game{})
+	if e != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.GameTotal != 1 || g.LastCompleted != "2024-01-01T00:00:00Z" {
+		t.Fatalf("Initial: %+v %v", g, e)
+	}
+	stage.Store(1)
+	g, e = s.stats(ctx, c, "123", g)
+	if e != nil || g.Status() != "Recomplete" || g.GameTotal != 2 || g.MyTotal != 1 || g.LastCompleted != "2024-01-01T00:00:00Z" {
+		t.Fatalf("Reopened: %+v %v", g, e)
+	}
+	stage.Store(2)
+	g, e = s.stats(ctx, c, "123", g)
+	if e != nil || !g.Complete() || g.LastCompleted != "2026-01-01T00:00:00Z" {
+		t.Fatalf("Recompleted: %+v %v", g, e)
+	}
+	stage.Store(3)
+	prior := g
+	g, e = s.stats(ctx, c, "123", g)
+	if e == nil || g.GameTotal != prior.GameTotal || g.MyTotal != prior.MyTotal {
+		t.Fatalf("Failure not preserved: %+v %v", g, e)
+	}
 }

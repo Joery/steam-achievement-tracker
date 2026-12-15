@@ -310,6 +310,11 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	if latest > 0 {
 		old.LastAchievement = timestamp(time.Unix(latest, 0))
 	}
+	if old.Complete() {
+		old.Tracked = true
+		old.EverCompleted = true
+		old.LastCompleted = old.LastAchievement
+	}
 	return old, nil
 }
 

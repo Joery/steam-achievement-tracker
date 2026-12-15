@@ -104,6 +104,7 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /logout", a.auth(a.logout))
 	mux.HandleFunc("GET /api/sync", a.auth(a.syncAPI))
 	mux.HandleFunc("POST /sync", a.auth(a.refresh))
+	mux.HandleFunc("POST /track", a.auth(a.track))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -370,5 +371,32 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.startSync(id)
+	http.Redirect(w, r, "/", 303)
+}
+
+func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
+	id := strings.TrimSpace(r.FormValue("id"))
+	if !validAppID(id) {
+		http.Error(w, "Invalid Steam App ID", 400)
+		return
+	}
+	a.mu.Lock()
+	g := a.db.Games[id]
+	if g.Name == "" {
+		g.Name = "App " + id
+	}
+	g.Tracked = true
+	a.db.Games[id] = g
+	e := a.saveLocked()
+	a.mu.Unlock()
+	if e != nil {
+		http.Error(w, "Could not save tracking list", 500)
+		return
+	}
+	if !g.Known {
+		a.startSync(id)
+	} else if g.IconHash != "" {
+		go a.steam.icon(a.ctx, a.dir, id, g.IconHash)
+	}
 	http.Redirect(w, r, "/", 303)
 }
