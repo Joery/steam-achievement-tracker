@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -54,6 +55,12 @@ type Database struct {
 	Version  int             `json:"schema_version"`
 	Games    map[string]Game `json:"games"`
 	LastSync string          `json:"last_sync,omitempty"`
+}
+
+type YearStat struct {
+	Year      int
+	Games     int
+	ExtraSets int
 }
 
 func (g Game) HasUnlocked() bool { return g.Known || g.UnlockedKnown }
@@ -192,4 +199,69 @@ func formatDate(value string, tz *time.Location) string {
 		return value
 	}
 	return "-"
+}
+
+func yearOf(value string, tz *time.Location) int {
+	if t, e := time.Parse("2006-01-02", value); e == nil {
+		return t.Year()
+	}
+	if t, e := time.Parse(time.RFC3339, value); e == nil {
+		return t.In(tz).Year()
+	}
+	return 0
+}
+
+func annualStats(db Database, tz *time.Location) ([]YearStat, int) {
+	years := map[int]YearStat{}
+	unknown := 0
+	add := func(date string, base bool) {
+		y := yearOf(date, tz)
+		if y == 0 {
+			unknown++
+			return
+		}
+		s := years[y]
+		s.Year = y
+		if base {
+			s.Games++
+		} else {
+			s.ExtraSets++
+		}
+		years[y] = s
+	}
+	for _, g := range db.Games {
+		if !g.Tracked {
+			continue
+		}
+		if len(g.Sets) == 0 {
+			if g.EverCompleted || g.Complete() {
+				add(g.LastCompleted, true)
+			}
+			continue
+		}
+		seen := map[string]bool{}
+		baseCounted := false
+		for _, s := range g.Sets {
+			if s.ID == "" || seen[s.ID] {
+				continue
+			}
+			seen[s.ID] = true
+			if s.LastCompleted == "" && !(s.Total > 0 && s.Unlocked == s.Total) {
+				continue
+			}
+			if s.Base && baseCounted {
+				continue
+			}
+			if s.Base {
+				baseCounted = true
+			}
+			add(s.LastCompleted, s.Base)
+		}
+	}
+	out := make([]YearStat, 0, len(years))
+	for _, s := range years {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Year > out[j].Year })
+	return out, unknown
 }

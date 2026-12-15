@@ -413,6 +413,9 @@ type GameRow struct {
 type Dashboard struct {
 	CSRF, SteamID, SteamName, Version, LastSync, Message string
 	Rows, Suggestions                                    []GameRow
+	Years                                                []YearStat
+	Undated, YearGames, YearExtraSets                    int
+	HasSetData                                           bool
 	Completed, Recomplete, InProgress, Unknown           int
 	Sync                                                 SyncState
 }
@@ -431,6 +434,11 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		tz = time.UTC
 	}
 	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: db.LastSync, Sync: state, Message: r.URL.Query().Get("message")}
+	d.Years, d.Undated = annualStats(db, tz)
+	for _, y := range d.Years {
+		d.YearGames += y.Games
+		d.YearExtraSets += y.ExtraSets
+	}
 	for id, g := range db.Games {
 		status := g.Status()
 		cl := "secondary"
@@ -453,6 +461,9 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		_, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg"))
 		row := GameRow{Game: g, ID: id, Date: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, Percentage: g.Percent(), HasIcon: e == nil}
 		if g.Tracked {
+			if len(g.Sets) > 0 {
+				d.HasSetData = true
+			}
 			d.Rows = append(d.Rows, row)
 			switch status {
 			case "Completed":

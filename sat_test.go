@@ -281,3 +281,11 @@ func TestHTTPSetupAndDashboard(t *testing.T) {
 		t.Fatalf("Expected CSRF rejection, got %d", w.Code)
 	}
 }
+
+func TestAnnualStats(t *testing.T) {
+	db := Database{Games: map[string]Game{"1": {Tracked: true, EverCompleted: true, LastCompleted: "2026-01-01"}, "2": {Tracked: true, Sets: []AchievementSet{{ID: "base", Base: true, LastCompleted: "2024-01-01"}, {ID: "dlc", LastCompleted: "2026-02-01"}, {ID: "dlc", LastCompleted: "2026-02-01"}}}, "3": {Tracked: true, EverCompleted: true}}}
+	years, unknown := annualStats(db, time.UTC)
+	if len(years) != 2 || years[0] != (YearStat{2026, 1, 1}) || years[1] != (YearStat{2024, 1, 0}) || unknown != 1 {
+		t.Fatalf("%+v / %d", years, unknown)
+	}
+}
