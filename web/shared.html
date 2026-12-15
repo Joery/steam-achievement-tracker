@@ -1,0 +1,10 @@
+{{define "github-link"}}
+    <a href="https://github.com/Joery/steam-achievement-tracker" target="_blank" rel="noopener noreferrer" class="github-link">GitHub</a>
+{{end}}
+
+{{define "footer"}}
+    <footer class="page-footer">
+        <div class="footer-line">Steam Achievement Tracker (SAT) v{{.Version}} · {{template "github-link"}}</div>
+        <div class="affiliation">Not affiliated with Valve or Steam.</div>
+    </footer>
+{{end}}

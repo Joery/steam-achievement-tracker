@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +15,8 @@ import (
 	"sync"
 	"time"
 )
+
+var webFS embed.FS
 
 type App struct {
 	dir           string
@@ -21,16 +27,19 @@ type App struct {
 	sessions      map[string]Session
 	loginWindow   time.Time
 	loginAttempts int
+	setupMu       sync.Mutex
+	steam         *SteamClient
+	templates     *template.Template
 }
 
-func newApp(ctx context.Context, dir string) (*App, error) {
+func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	if e := os.MkdirAll(filepath.Join(dir, "icons"), 0700); e != nil {
 		return nil, e
 	}
 	if e := os.Chmod(dir, 0700); e != nil {
 		return nil, e
 	}
-	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, sessions: map[string]Session{}, ctx: ctx}
+	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx}
 	var c Config
 	if e := readJSON(filepath.Join(dir, "config.json"), &c); e == nil {
 		if c.Version != 1 || !validSteamID(c.SteamID) || c.APIKey == "" || !validHex(c.PasswordHash, 64) || !validHex(c.PasswordSalt, 64) {
@@ -52,6 +61,7 @@ func newApp(ctx context.Context, dir string) (*App, error) {
 	if a.db.Games == nil {
 		a.db.Games = map[string]Game{}
 	}
+	a.templates = template.Must(template.ParseFS(webFS, "web/*.html"))
 	return a, nil
 }
 
@@ -64,8 +74,32 @@ func (a *App) router() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-
-	return mux
+	for _, dir := range []string{"css", "js"} {
+		static, err := fs.Sub(webFS, "web/"+dir)
+		if err != nil {
+			panic(err)
+		}
+		prefix := "/" + dir + "/"
+		mux.Handle("GET "+prefix, http.StripPrefix(prefix, http.FileServer(http.FS(static))))
+	}
+	mux.HandleFunc("GET /setup", a.setupPage)
+	mux.HandleFunc("POST /setup", a.setupSubmit)
+	mux.HandleFunc("GET /login", a.loginPage)
+	mux.HandleFunc("POST /login", a.loginSubmit)
+	mux.HandleFunc("GET /{$}", a.auth(func(w http.ResponseWriter, r *http.Request, s Session) { http.Redirect(w, r, "/settings", 303) }))
+	mux.HandleFunc("GET /settings", a.auth(a.settingsPage))
+	mux.HandleFunc("POST /settings", a.auth(a.settingsSubmit))
+	mux.HandleFunc("POST /logout", a.auth(a.logout))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		if !strings.HasPrefix(r.URL.Path, "/css/") && !strings.HasPrefix(r.URL.Path, "/js/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
@@ -101,4 +135,207 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.
 		}
 		next(w, r, s)
 	}
+}
+
+func (a *App) render(w http.ResponseWriter, name string, data any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if e := a.templates.ExecuteTemplate(w, name, data); e != nil {
+		log.Print("Render error: ", e)
+	}
+}
+
+type FormPage struct {
+	Title, CSRF, Error, Profile, TimeZone, SteamName, SteamID string
+	Setup, Settings                                           bool
+	Version                                                   string
+}
+
+func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
+	if a.configured() {
+		http.Redirect(w, r, "/", 303)
+		return
+	}
+	a.render(w, "login", FormPage{Title: "Set up", CSRF: formToken(w, r), Setup: true, TimeZone: "UTC", Version: version})
+}
+
+func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
+	a.setupMu.Lock()
+	defer a.setupMu.Unlock()
+	if a.configured() {
+		http.Redirect(w, r, "/", 303)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	if e := r.ParseForm(); e != nil || !validFormToken(r) {
+		http.Error(w, "Invalid setup form", 403)
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("api_key"))
+	profile := strings.TrimSpace(r.FormValue("profile"))
+	pw := r.FormValue("password")
+	tz := strings.TrimSpace(r.FormValue("timezone"))
+	fail := func(msg string) {
+		csrf := formToken(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(400)
+		a.render(w, "login", FormPage{Title: "Set up", CSRF: csrf, Setup: true, Error: msg, Profile: profile, TimeZone: tz, Version: version})
+	}
+	if !validHex(key, 32) {
+		fail("Enter a valid 32-character Steam Web API key.")
+		return
+	}
+	if len(pw) < 12 || len(pw) > 1024 {
+		fail("Use a password of at least 12 characters.")
+		return
+	}
+	if pw != r.FormValue("confirm") {
+		fail("Passwords do not match.")
+		return
+	}
+	if _, e := time.LoadLocation(tz); e != nil {
+		fail("Use a valid time zone, for example Europe/Amsterdam.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	id, name, e := a.steam.resolve(ctx, key, profile)
+	if e != nil {
+		fail(e.Error())
+		return
+	}
+	c := Config{Version: 1, SteamID: id, SteamName: name, APIKey: key, TimeZone: tz}
+	if _, e = a.steam.owned(ctx, c); e != nil {
+		fail(e.Error())
+		return
+	}
+	setPassword(&c, pw)
+	if e = writeJSON(filepath.Join(a.dir, "config.json"), c, false); e != nil {
+		log.Print(e)
+		fail("Unable to save configuration. Check data volume permissions.")
+		return
+	}
+	a.mu.Lock()
+	a.config = &c
+	a.mu.Unlock()
+	a.newSession(w, r)
+	http.Redirect(w, r, "/", 303)
+}
+
+func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
+	if !a.configured() {
+		http.Redirect(w, r, "/setup", 303)
+		return
+	}
+	if _, ok := a.session(r); ok {
+		http.Redirect(w, r, "/", 303)
+		return
+	}
+	a.render(w, "login", FormPage{Title: "Sign in", CSRF: formToken(w, r), Version: version})
+}
+
+func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
+	if !a.configured() {
+		http.Redirect(w, r, "/setup", 303)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	if e := r.ParseForm(); e != nil || !validFormToken(r) {
+		http.Error(w, "Invalid form", 403)
+		return
+	}
+	if !a.rateLimitLogin() {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "Too many login attempts. Try again in a minute.", 429)
+		return
+	}
+	a.mu.Lock()
+	c := *a.config
+	a.mu.Unlock()
+	if !verifyPassword(c, r.FormValue("password")) {
+		csrf := formToken(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(401)
+		a.render(w, "login", FormPage{Title: "Sign in", Error: "Incorrect password.", CSRF: csrf, Version: version})
+		return
+	}
+	a.newSession(w, r)
+	http.Redirect(w, r, "/", 303)
+}
+
+func (a *App) logout(w http.ResponseWriter, r *http.Request, s Session) {
+	if c, e := r.Cookie("sat_session"); e == nil {
+		a.mu.Lock()
+		delete(a.sessions, c.Value)
+		a.mu.Unlock()
+	}
+	cookie(w, r, "sat_session", "", -1)
+	http.Redirect(w, r, "/login", 303)
+}
+
+func (a *App) settingsPage(w http.ResponseWriter, r *http.Request, s Session) {
+	a.mu.Lock()
+	c := *a.config
+	a.mu.Unlock()
+	a.render(w, "login", FormPage{Title: "Settings", Settings: true, CSRF: s.CSRF, TimeZone: c.TimeZone, SteamName: c.SteamName, SteamID: c.SteamID, Version: version})
+}
+
+func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) {
+	a.setupMu.Lock()
+	defer a.setupMu.Unlock()
+	a.mu.Lock()
+	c := *a.config
+	a.mu.Unlock()
+	fail := func(msg string) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(400)
+		a.render(w, "login", FormPage{Title: "Settings", Settings: true, CSRF: s.CSRF, Error: msg, TimeZone: c.TimeZone, SteamName: c.SteamName, SteamID: c.SteamID, Version: version})
+	}
+	if !a.rateLimitLogin() {
+		http.Error(w, "Too many attempts. Try again in a minute.", 429)
+		return
+	}
+	if !verifyPassword(c, r.FormValue("current_password")) {
+		fail("Current password is incorrect.")
+		return
+	}
+	tz := strings.TrimSpace(r.FormValue("timezone"))
+	if _, e := time.LoadLocation(tz); e != nil {
+		fail("Invalid time zone.")
+		return
+	}
+	c.TimeZone = tz
+	if key := strings.TrimSpace(r.FormValue("api_key")); key != "" {
+		if !validHex(key, 32) {
+			fail("Invalid API key format.")
+			return
+		}
+		c.APIKey = key
+		if _, e := a.steam.owned(r.Context(), c); e != nil {
+			fail(e.Error())
+			return
+		}
+	}
+	changed := false
+	if pw := r.FormValue("password"); pw != "" {
+		if len(pw) < 12 || len(pw) > 1024 || pw != r.FormValue("confirm") {
+			fail("Use matching passwords of at least 12 characters.")
+			return
+		}
+		setPassword(&c, pw)
+		changed = true
+	}
+	if e := writeJSON(filepath.Join(a.dir, "config.json"), c, false); e != nil {
+		fail("Could not save settings.")
+		return
+	}
+	a.mu.Lock()
+	a.config = &c
+	if changed {
+		a.sessions = map[string]Session{}
+	}
+	a.mu.Unlock()
+	if changed {
+		a.newSession(w, r)
+	}
+	http.Redirect(w, r, "/", 303)
 }

@@ -1,0 +1,96 @@
+{{define "login"}}
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{{.Title}} | Steam Achievement Tracker</title>
+        <link rel="stylesheet" href="/css/bootstrap.min.css">
+        <link rel="stylesheet" href="/css/style.css">
+        <script defer src="/js/app.js">
+        </script>
+    </head>
+    <body class="auth-body">
+        <main class="auth-card">
+            <a class="brand" href="/">
+                <span class="brand-mark">SAT</span>
+                <span>Steam Achievement Tracker</span>
+            </a>
+            <h1>{{.Title}}</h1>
+            {{if .Error}}
+            <div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
+            {{if .Setup}}
+            <p class="muted">Connect your Steam account. All data stays locally.</p>
+            <form method="post" action="/setup">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="mb-3">
+                    <label class="form-label" for="profile">Steam profile URL or SteamID64</label>
+                    <input class="form-control" id="profile" name="profile" value="{{.Profile}}" placeholder="https://steamcommunity.com/id/yourname/" required>
+                    <div class="form-text">Your Steam profile and Game details must be public.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="api_key">Steam Web API key</label>
+                    <input class="form-control" type="password" name="api_key" id="api_key" minlength="32" maxlength="32" autocomplete="off" required>
+                    <div class="form-text">
+                        <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer">Open Steam API</a>. Never share it.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="timezone">Time zone</label>
+                    <input class="form-control" id="timezone" name="timezone" value="{{.TimeZone}}" placeholder="Europe/Amsterdam" required>
+                    <div class="form-text">Used for calendar-year statistics and displayed dates.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="password">Application password</label>
+                    <input class="form-control" type="password" id="password" name="password" minlength="12" autocomplete="new-password" required>
+                    <div class="form-text">At least 12 characters. Don't use your Steam password.</div>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label" for="confirm">Confirm password</label>
+                    <input class="form-control" type="password" name="confirm" id="confirm" minlength="12" autocomplete="new-password" required>
+                </div>
+                <button class="btn btn-primary w-100" type="submit">Validate and initialize SAT</button>
+            </form>
+            {{else if .Settings}}
+            <p class="muted">Connected to {{.SteamName}} ({{.SteamID}}).</p>
+            <form method="post" action="/settings">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="mb-3">
+                    <label class="form-label" for="timezone">Time zone</label>
+                    <input class="form-control" id="timezone" name="timezone" value="{{.TimeZone}}" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="api_key">Steam Web API key</label>
+                    <input class="form-control" type="password" id="api_key" name="api_key" autocomplete="off" placeholder="Leave blank to keep current key">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="password">New password</label>
+                    <input class="form-control" type="password" id="password" name="password" minlength="12" autocomplete="new-password">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="confirm">Confirm new password</label>
+                    <input class="form-control" type="password" id="confirm" name="confirm" autocomplete="new-password">
+                </div>
+                <div class="mb-4">
+                    <label class="form-label" for="current_password">Current password</label>
+                    <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password" required>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Save settings</button>
+            </form>
+            <form method="post" action="/logout" class="mt-2">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <button type="submit" class="btn btn-outline-secondary w-100">Log out</button>
+            </form>
+            {{else}}
+            <form method="post" action="/login">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="mb-4">
+                    <label class="form-label" for="password">Password</label>
+                    <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required autofocus>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Sign in</button>
+            </form>{{end}}
+            {{template "footer" .}}
+        </main>
+    </body>
+</html>
+{{end}}

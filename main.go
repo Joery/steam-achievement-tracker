@@ -20,7 +20,7 @@ func main() {
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	a, e := newApp(ctx, *dir)
+	a, e := newApp(ctx, *dir, newSteamClient())
 	if e != nil {
 		log.Fatal(e)
 	}
