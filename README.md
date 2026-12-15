@@ -45,7 +45,7 @@ docker compose up -d
 
 Docker images are published to GitHub Container Registry (GHCR) for AMD64 and ARM64.
 
-Use latest for the latest stable release, or specify a version tag to stay on a particular release. Prereleases are published under the beta tag when available.
+Use `latest` for the latest stable release, or specify a version tag to stay on a particular release. Prereleases are published under the `beta` tag when available.
 
 ## Development
 
