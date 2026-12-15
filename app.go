@@ -22,6 +22,7 @@ import (
 var webFS embed.FS
 
 type SyncState struct {
+	Warning  bool   `json:"warning"`
 	Running  bool   `json:"running"`
 	Done     int    `json:"done"`
 	Total    int    `json:"total"`
@@ -109,6 +110,7 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /track", a.auth(a.track))
 	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
 	mux.HandleFunc("GET /export", a.auth(a.export))
+	mux.HandleFunc("POST /diagnostics", a.auth(a.diagnostics))
 	mux.HandleFunc("POST /import", a.auth(a.importGames))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -168,6 +170,8 @@ type FormPage struct {
 	Title, CSRF, Error, Profile, TimeZone, SteamName, SteamID string
 	Setup, Settings                                           bool
 	Version                                                   string
+	Diagnostics                                               []Diagnostic
+	TestID                                                    string
 }
 
 func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -224,9 +228,28 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := Config{Version: 1, SteamID: id, SteamName: name, APIKey: key, TimeZone: tz}
-	if _, e = a.steam.owned(ctx, c); e != nil {
+	owned, e := a.steam.owned(ctx, c)
+	if e != nil {
 		fail(e.Error())
 		return
+	}
+	setupWarning := ""
+	best := -1
+	var sample OwnedGame
+	for _, o := range owned {
+		if o.HasStats && o.Playtime > best {
+			best = o.Playtime
+			sample = o
+		}
+	}
+	if sample.AppID > 0 {
+		id := fmt.Sprint(sample.AppID)
+		old := Game{HasStats: true, Tracked: true}
+		if _, me := a.steam.modernStats(ctx, c, id, old); me != nil {
+			if _, le := a.steam.stats(ctx, c, id, old); le != nil {
+				setupWarning = "Steam personal achievement test failed: " + le.Error()
+			}
+		}
 	}
 	setPassword(&c, pw)
 	if e = writeJSON(filepath.Join(a.dir, "config.json"), c, false); e != nil {
@@ -238,6 +261,14 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	a.config = &c
 	a.mu.Unlock()
 	a.newSession(w, r)
+	if setupWarning != "" {
+		a.mu.Lock()
+		a.syncState.Message = setupWarning
+		a.syncState.Warning = true
+		a.mu.Unlock()
+		http.Redirect(w, r, "/", 303)
+		return
+	}
 	a.startSync("")
 	http.Redirect(w, r, "/", 303)
 }
