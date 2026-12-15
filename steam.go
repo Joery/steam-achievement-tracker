@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -187,4 +189,153 @@ func (s *SteamClient) resolve(ctx context.Context, key, input string) (string, s
 		}
 	}
 	return "", "", errors.New("Steam account not found")
+}
+
+type playerAchievement struct {
+	Name     string `json:"apiname"`
+	Achieved int    `json:"achieved"`
+	Unlock   int64  `json:"unlocktime"`
+}
+
+type playerResponse struct {
+	Stats struct {
+		Name         string              `json:"gameName"`
+		Success      bool                `json:"success"`
+		Error        string              `json:"error"`
+		Achievements []playerAchievement `json:"achievements"`
+	} `json:"playerstats"`
+}
+
+type schemaResponse struct {
+	Game *struct {
+		Name  string `json:"gameName"`
+		Stats struct {
+			Achievements []struct {
+				Name string `json:"name"`
+			} `json:"achievements"`
+		} `json:"availableGameStats"`
+	} `json:"game"`
+}
+
+type globalResponse struct {
+	Percentages *struct {
+		Achievements []struct {
+			Name string `json:"name"`
+		} `json:"achievements"`
+	} `json:"achievementpercentages"`
+}
+
+func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) (Game, error) {
+	var global globalResponse
+	var schema schemaResponse
+	var player playerResponse
+	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
+	se := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{"key": {c.APIKey}, "appid": {id}, "l": {"english"}}, &schema)
+	all := map[string]bool{}
+	if ge == nil && global.Percentages != nil {
+		for _, a := range global.Percentages.Achievements {
+			if a.Name != "" {
+				all[a.Name] = true
+			}
+		}
+	} else if ge == nil {
+		ge = errors.New("Global achievement list missing")
+	}
+	if se == nil && schema.Game != nil {
+		if schema.Game.Name != "" && (old.Name == "" || old.Name == "App "+id) {
+			old.Name = schema.Game.Name
+		}
+		for _, a := range schema.Game.Stats.Achievements {
+			if a.Name != "" {
+				all[a.Name] = true
+			}
+		}
+	} else if se == nil {
+		se = errors.New("Game schema missing")
+	}
+	if len(all) == 0 && se == nil && old.GameTotal == 0 && !old.Tracked {
+		old.Known = true
+		old.GameTotal = 0
+		old.MyTotal = 0
+		old.LastAchievement = ""
+		old.Error = ""
+		old.Warning = ""
+		old.LastChecked = timestamp(time.Now())
+		return old, nil
+	}
+	pe := s.get(ctx, "/ISteamUserStats/GetPlayerAchievements/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "appid": {id}, "l": {"english"}}, &player)
+	if pe != nil || !player.Stats.Success {
+		if pe == nil {
+			pe = errors.New("Steam player achievements are unavailable")
+		}
+		if !old.HasTotal() && len(all) > 0 {
+			old.GameTotal = len(all)
+			old.TotalKnown = true
+		}
+		return old, pe
+	}
+	if player.Stats.Name != "" && (old.Name == "" || old.Name == "App "+id) {
+		old.Name = player.Stats.Name
+	}
+	got := map[string]bool{}
+	var latest int64
+	for _, a := range player.Stats.Achievements {
+		if a.Name == "" {
+			continue
+		}
+		all[a.Name] = true
+		if a.Achieved == 1 {
+			got[a.Name] = true
+			if a.Unlock > latest {
+				latest = a.Unlock
+			}
+		}
+	}
+	if ge != nil && se != nil {
+		return old, errors.New("Both achievement definition requests failed")
+	}
+	if (ge != nil || se != nil) && old.Known && len(all) < old.GameTotal {
+		return old, errors.New("Partial response would reduce total")
+	}
+	old.MyTotal = len(got)
+	old.GameTotal = len(all)
+	old.Known = true
+	old.Error = ""
+	old.Warning = ""
+	old.LastChecked = timestamp(time.Now())
+	if ge != nil || se != nil {
+		old.Warning = "One achievement definition endpoint was unavailable"
+	}
+	old.LastAchievement = ""
+	if latest > 0 {
+		old.LastAchievement = timestamp(time.Unix(latest, 0))
+	}
+	return old, nil
+}
+
+func (s *SteamClient) icon(ctx context.Context, dir, id, hash string) {
+	if !validAppID(id) || !validHex(hash, 40) {
+		return
+	}
+	p := filepath.Join(dir, "icons", id+".jpg")
+	if _, e := os.Stat(p); e == nil {
+		return
+	}
+	req, e := http.NewRequestWithContext(ctx, "GET", "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg", nil)
+	if e != nil {
+		return
+	}
+	r, e := s.client.Do(req)
+	if e != nil {
+		return
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return
+	}
+	b, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if e != nil || len(b) < 3 || b[0] != 0xff || b[1] != 0xd8 || b[2] != 0xff {
+		return
+	}
+	_ = atomicWrite(p, b)
 }

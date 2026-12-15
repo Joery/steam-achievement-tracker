@@ -107,3 +107,22 @@ func TestSetupAndAuthentication(t *testing.T) {
 		t.Fatal("Expected CSRF rejection", w.Code)
 	}
 }
+
+func TestLegacyPartialCounts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"gameName":"Unplayed Game","availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, e := s.stats(context.Background(), Config{}, "123", Game{})
+	if e == nil || !g.HasTotal() || g.GameTotal != 2 || g.HasUnlocked() || g.Complete() {
+		t.Fatalf("Unexpected partial stats: %+v, %v", g, e)
+	}
+}
