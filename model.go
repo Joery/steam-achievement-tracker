@@ -180,3 +180,16 @@ func validHex(s string, n int) bool {
 	}
 	return true
 }
+
+func formatDate(value string, tz *time.Location) string {
+	if value == "" {
+		return "-"
+	}
+	if t, e := time.Parse(time.RFC3339, value); e == nil {
+		return t.In(tz).Format("2006-01-02")
+	}
+	if _, e := time.Parse("2006-01-02", value); e == nil {
+		return value
+	}
+	return "-"
+}

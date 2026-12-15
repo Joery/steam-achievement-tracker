@@ -24,4 +24,78 @@
         catch (_) { }
         updateThemeLabel();
     });
+    document.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => document.getElementById(button.dataset.open)?.showModal()));
+    document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog')?.close()));
+    document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', event => { if (event.target === dialog) {
+        const r = dialog.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom)
+            dialog.close();
+    } }));
+    const tbody = document.querySelector('#games-table tbody');
+    if (tbody) {
+        const rows = [...tbody.rows];
+        let filter = 'all';
+        let sortKey = 'name';
+        let direction = 1;
+        const search = document.getElementById('game-search');
+        function apply() {
+            const q = search.value.toLowerCase().trim();
+            let n = 0;
+            for (const row of rows) {
+                const visible = (filter === 'all' || filter === row.dataset.status) && (row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q));
+                row.hidden = !visible;
+                if (visible)
+                    n++;
+            }
+            document.getElementById('visible-count').textContent = `${n} of ${rows.length} games`;
+            document.getElementById('no-games').hidden = n !== 0;
+            document.querySelectorAll('.filter').forEach(b => { b.classList.toggle('active', b.dataset.filter === filter); b.setAttribute('aria-pressed', String(b.dataset.filter === filter)); });
+        }
+        search.addEventListener('input', apply);
+        document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => { filter = button.dataset.filter; apply(); }));
+        document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => {
+            const key = button.dataset.sort;
+            if (key === sortKey)
+                direction *= -1;
+            else {
+                sortKey = key;
+                direction = ['my', 'total', 'percent', 'date'].includes(key) ? -1 : 1;
+            }
+            rows.sort((a, b) => direction * (['id', 'my', 'total', 'percent'].includes(key) ? Number(a.dataset[key]) - Number(b.dataset[key]) : a.dataset[key].localeCompare(b.dataset[key], undefined, { numeric: true, sensitivity: 'base' })));
+            rows.forEach(row => tbody.append(row));
+            document.querySelectorAll('[data-sort]').forEach(b => { b.querySelector('span').textContent = b === button ? (direction === 1 ? '↑' : '↓') : '↕'; b.closest('th').setAttribute('aria-sort', b === button ? (direction === 1 ? 'ascending' : 'descending') : 'none'); });
+        }));
+        apply();
+    }
+    const suggestions = document.getElementById('suggestion-search');
+    suggestions?.addEventListener('input', () => { const q = suggestions.value.toLowerCase().trim(); document.querySelectorAll('[data-suggestion]').forEach(row => { row.hidden = !row.dataset.suggestion.toLowerCase().includes(q); }); });
+    const sync = document.getElementById('sync-strip');
+    if (sync) {
+        let wasRunning = sync.dataset.running === 'true';
+        async function poll() {
+            try {
+                const response = await fetch('/api/sync', { cache: 'no-store', credentials: 'same-origin' });
+                if (!response.ok || response.redirected)
+                    return;
+                const status = await response.json();
+                sync.dataset.running = String(status.running);
+                document.getElementById('sync-message').textContent = status.message || 'Ready to sync';
+                document.getElementById('sync-progress').max = status.total || 1;
+                document.getElementById('sync-progress').value = status.done;
+                document.getElementById('sync-count').textContent = `${status.done} / ${status.total}`;
+                if (wasRunning && !status.running) {
+                    if (!document.querySelector('dialog[open]')) {
+                        location.reload();
+                        return;
+                    }
+                }
+                else {
+                    wasRunning = status.running;
+                }
+            }
+            catch (_) { }
+            setTimeout(poll, 3000);
+        }
+        setTimeout(poll, 1500);
+    }
 })();

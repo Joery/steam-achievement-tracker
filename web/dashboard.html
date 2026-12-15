@@ -1,0 +1,226 @@
+{{define "dashboard"}}
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>SAT | Steam Achievement Tracker</title>
+        <link rel="stylesheet" href="/css/bootstrap.min.css">
+        <link rel="stylesheet" href="/css/style.css">
+        <script defer src="/js/app.js">
+        </script>
+    </head>
+    <body>
+        <header class="topbar">
+            <div class="topbar-inner">
+                <a class="brand" href="/">
+                    <span class="brand-mark">SAT</span>
+                    <span>Steam Achievement Tracker</span>
+                </a>
+                <nav class="header-actions">
+                    <a href="https://steamcommunity.com/profiles/{{.SteamID}}/" target="_blank" rel="noopener noreferrer" class="account">{{.SteamName}}</a>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="theme-toggle" aria-label="Light mode">Light mode</button>
+                    <a href="/settings" class="btn btn-sm btn-outline-secondary">Settings</a>
+                    <form method="post" action="/logout">
+                        <input type="hidden" name="csrf" value="{{.CSRF}}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Log out</button>
+                    </form>
+                </nav>
+            </div>
+        </header>
+        <main class="container-fluid sat-main">
+            <div class="intro">
+                <div class="toolbar">
+                    <form method="post" action="/sync">
+                        <input type="hidden" name="csrf" value="{{.CSRF}}">
+                        <button class="btn btn-outline-secondary" type="submit" {{if .Sync.Running}}disabled{{end}}>Sync</button>
+                    </form>
+                    <button class="btn btn-primary" type="button" data-open="add">Add</button>
+                </div>
+            </div>
+            {{if .Message}}
+            <div class="alert alert-info">{{.Message}}</div>{{end}}
+            <div class="kpis">
+                <button class="kpi" data-filter="all">
+                    <span>Tracked games</span>
+                    <strong id="tracked-count">{{len .Rows}}
+                    </strong>
+                    <small>All games in your list</small>
+                </button>
+                <button class="kpi kpi-complete" data-filter="Completed">
+                    <span>Completed</span>
+                    <strong>{{.Completed}}</strong>
+                    <small>100% of all achievements</small>
+                </button>
+                <button class="kpi kpi-recomplete" data-filter="Recomplete">
+                    <span>Recomplete</span>
+                    <strong>{{.Recomplete}}</strong>
+                    <small>Previously completed</small>
+                </button>
+                <button class="kpi" data-filter="In progress">
+                    <span>In progress</span>
+                    <strong>{{.InProgress}}</strong>
+                    <small>Tracked but not yet at 100%</small>
+                </button>
+            </div>
+            <section class="sync-strip" id="sync-strip" data-running="{{.Sync.Running}}">
+                <div>
+                    <span class="sync-indicator">
+                    </span>
+                    <strong id="sync-message">{{if .Sync.Message}}{{.Sync.Message}}{{else}}Ready to sync{{end}}</strong>
+                    <small id="last-sync">{{if .LastSync}}Last full sync (UTC): {{.LastSync}}{{else}}No full sync yet{{end}}</small>
+                </div>
+                <div class="sync-progress">
+                    <progress id="sync-progress" max="{{if .Sync.Total}}{{.Sync.Total}}{{else}}1{{end}}" value="{{.Sync.Done}}">
+                    </progress>
+                    <span id="sync-count">{{if .Sync.Running}}{{.Sync.Done}} / {{.Sync.Total}}{{end}}</span>
+                </div>
+            </section>
+            <section class="library-panel">
+                <div class="library-tools">
+                    <div class="filters" aria-label="Filter games">
+                        <button type="button" class="filter active" data-filter="all">All</button>
+                        <button type="button" class="filter" data-filter="Completed">Completed</button>
+                        <button type="button" class="filter" data-filter="Recomplete">Recomplete</button>
+                        <button type="button" class="filter" data-filter="In progress">In progress</button>
+                        <button type="button" class="filter" data-filter="Unknown">Unknown</button>
+                    </div>
+                    <input id="game-search" class="form-control search" type="search" placeholder="Search name or App ID..." aria-label="Search tracked games">
+                </div>
+                <div class="table-responsive">
+                    <table class="table sat-table align-middle mb-0" id="games-table">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <button data-sort="name">Game <span>↕</span>
+                                    </button>
+                                </th>
+                                <th>
+                                    <button data-sort="id">App ID <span>↕</span>
+                                    </button>
+                                </th>
+                                <th>
+                                    <button data-sort="my">My total <span>↕</span>
+                                    </button>
+                                </th>
+                                <th>
+                                    <button data-sort="total">Game total <span>↕</span>
+                                    </button>
+                                </th>
+                                <th>
+                                    <button data-sort="percent">Progress <span>↕</span>
+                                    </button>
+                                </th>
+                                <th>
+                                    <button data-sort="status">Status <span>↕</span>
+                                    </button>
+                                </th>
+                                <th>Steam status</th>
+                                <th>
+                                    <button data-sort="date">Last achievement <span>↕</span>
+                                    </button>
+                                </th>
+                                <th class="text-end">Sync</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{range .Rows}}
+                            <tr data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.Date}}">
+                                <td>
+                                    <div class="game-cell">
+                                        {{if .HasIcon}}
+                                        <img class="game-icon" src="/icons/{{.ID}}.jpg" alt="" loading="lazy">
+                                        {{else}}
+                                        <span class="game-icon placeholder-icon" aria-hidden="true">#</span>
+                                        {{end}}
+                                        <div>
+                                            <a class="game-name" href="https://steamcommunity.com/profiles/{{$.SteamID}}/achievements/{{.ID}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a>
+                                            {{if .Error}}
+                                            <small class="game-note text-warning" title="{{.Error}}">Stale / unavailable</small>
+                                            {{else if .Warning}}
+                                            <small class="game-note text-warning" title="{{.Warning}}">Partial data</small>
+                                            {{end}}
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="mono muted">{{.ID}}
+                                </td>
+                                <td class="number">{{if .HasUnlocked}}{{.MyTotal}}{{else}}—{{end}}</td>
+                                <td class="number">{{if .HasTotal}}{{.GameTotal}}{{else}}—{{end}}</td>
+                                <td>
+                                    <div class="progress-cell">
+                                        {{if .Known}}
+                                        <progress class="game-progress {{.StatusClass}}" value="{{.Percentage}}" max="100">
+                                        </progress>
+                                        <span>{{.Percentage}}%</span>
+                                        {{else}}
+                                        <span class="muted">—</span>
+                                        {{end}}
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="status-pill {{.StatusClass}}">{{.StatusLabel}}</span>
+                                </td>
+                                <td class="muted steam-status" >{{.SteamStatus}}</td>
+                                <td class="mono date-cell">{{.Date}}</td>
+                                <td class="text-end">
+                                    <form method="post" action="/sync">
+                                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                        <input type="hidden" name="id" value="{{.ID}}">
+                                        <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh this game" {{if $.Sync.Running}}disabled{{end}}>Refresh</button>
+                                    </form>
+                                </td>
+                            </tr>{{end}}
+                        </tbody>
+                    </table>
+                    <div class="empty-state" id="no-games" {{if .Rows}}hidden{{end}}>
+                        <strong>No tracked games match this view.</strong>
+                        <p>Sync or add a game manually.</p>
+                    </div>
+                </div>
+                <div class="library-footer">
+                    <span id="visible-count">{{len .Rows}} games</span>
+                    <div>
+                    </div>
+                </div>
+            </section>
+            {{template "footer" .}}
+        </main>
+        <dialog id="add" class="modal-panel">
+            <div class="dialog-head">
+                <div>
+                    <h2>Add</h2>
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-close>Close</button>
+            </div>
+            <p class="muted">Suggested games from your library, based on completion percentage.</p>
+            <input class="form-control mb-3" type="search" id="suggestion-search" placeholder="Search library..." aria-label="Search available games">
+            <div class="suggestions">
+                {{range .Suggestions}}
+                <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
+                    <div>
+                        <strong>{{.Name}}</strong>
+                        <small>{{.ID}} · {{if .HasUnlocked}}{{.MyTotal}}{{else}}?{{end}}/{{.GameTotal}}{{if .Known}} · {{.Percentage}}%{{end}}</small>
+                    </div>
+                    <form method="post" action="/track">
+                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                        <input type="hidden" name="id" value="{{.ID}}">
+                        <button type="submit" class="btn btn-outline-primary btn-sm">Add</button>
+                    </form>
+                </div>
+                {{else}}
+                <p class="muted">No suggestions yet. Run a full library sync.</p>
+                {{end}}
+            </div>
+            <div class="drawer-section">
+                <h3>Add by App ID</h3>
+                <form method="post" action="/track" class="input-group">
+                    <input type="hidden" name="csrf" value="{{.CSRF}}">
+                    <input class="form-control" name="id" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Steam App ID" aria-label="Steam App ID" required>
+                    <button class="btn btn-primary" type="submit">Add</button>
+                </form>
+            </div>
+        </dialog>
+    </body>
+</html>
+{{end}}

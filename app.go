@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -98,13 +99,14 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /setup", a.setupSubmit)
 	mux.HandleFunc("GET /login", a.loginPage)
 	mux.HandleFunc("POST /login", a.loginSubmit)
-	mux.HandleFunc("GET /{$}", a.auth(func(w http.ResponseWriter, r *http.Request, s Session) { http.Redirect(w, r, "/settings", 303) }))
+	mux.HandleFunc("GET /{$}", a.auth(a.dashboard))
 	mux.HandleFunc("GET /settings", a.auth(a.settingsPage))
 	mux.HandleFunc("POST /settings", a.auth(a.settingsSubmit))
 	mux.HandleFunc("POST /logout", a.auth(a.logout))
 	mux.HandleFunc("GET /api/sync", a.auth(a.syncAPI))
 	mux.HandleFunc("POST /sync", a.auth(a.refresh))
 	mux.HandleFunc("POST /track", a.auth(a.track))
+	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -399,4 +401,89 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		go a.steam.icon(a.ctx, a.dir, id, g.IconHash)
 	}
 	http.Redirect(w, r, "/", 303)
+}
+
+type GameRow struct {
+	Game
+	ID, Date, StatusLabel, StatusClass, SteamStatus string
+	Percentage                                      int
+	HasIcon                                         bool
+}
+
+type Dashboard struct {
+	CSRF, SteamID, SteamName, Version, LastSync, Message string
+	Rows, Suggestions                                    []GameRow
+	Completed, Recomplete, InProgress, Unknown           int
+	Sync                                                 SyncState
+}
+
+func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
+	a.mu.Lock()
+	c := *a.config
+	db := Database{Version: 1, Games: map[string]Game{}, LastSync: a.db.LastSync}
+	for id, g := range a.db.Games {
+		db.Games[id] = g
+	}
+	state := a.syncState
+	a.mu.Unlock()
+	tz, e := time.LoadLocation(c.TimeZone)
+	if e != nil {
+		tz = time.UTC
+	}
+	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: db.LastSync, Sync: state, Message: r.URL.Query().Get("message")}
+	for id, g := range db.Games {
+		status := g.Status()
+		cl := "secondary"
+		switch status {
+		case "Completed":
+			cl = "success"
+		case "Recomplete":
+			cl = "warning"
+		case "In progress":
+			cl = "primary"
+		}
+		steamStatus := "Unknown"
+		if g.SteamComplete != nil {
+			if *g.SteamComplete {
+				steamStatus = "Completed"
+			} else {
+				steamStatus = "Incomplete"
+			}
+		}
+		_, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg"))
+		row := GameRow{Game: g, ID: id, Date: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, Percentage: g.Percent(), HasIcon: e == nil}
+		if g.Tracked {
+			d.Rows = append(d.Rows, row)
+			switch status {
+			case "Completed":
+				d.Completed++
+			case "Recomplete":
+				d.Recomplete++
+			case "In progress":
+				d.InProgress++
+			default:
+				d.Unknown++
+			}
+		} else if g.HasTotal() && g.GameTotal > 0 {
+			d.Suggestions = append(d.Suggestions, row)
+		}
+	}
+	sort.Slice(d.Rows, func(i, j int) bool { return strings.ToLower(d.Rows[i].Name) < strings.ToLower(d.Rows[j].Name) })
+	sort.Slice(d.Suggestions, func(i, j int) bool {
+		if d.Suggestions[i].Percentage != d.Suggestions[j].Percentage {
+			return d.Suggestions[i].Percentage > d.Suggestions[j].Percentage
+		}
+		return strings.ToLower(d.Suggestions[i].Name) < strings.ToLower(d.Suggestions[j].Name)
+	})
+	a.render(w, "dashboard", d)
+}
+
+func (a *App) serveIcon(w http.ResponseWriter, r *http.Request, s Session) {
+	name := r.PathValue("file")
+	if !strings.HasSuffix(name, ".jpg") || !validAppID(strings.TrimSuffix(name, ".jpg")) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeFile(w, r, filepath.Join(a.dir, "icons", name))
 }

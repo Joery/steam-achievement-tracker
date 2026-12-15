@@ -204,3 +204,80 @@ func TestCompletionLifecycle(t *testing.T) {
 		t.Fatalf("Failure not preserved: %+v %v", g, e)
 	}
 }
+
+func TestHTTPSetupAndDashboard(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	steam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUser/GetPlayerSummaries/v2/":
+			fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Test Account"}]}}`)
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":0,"games":[]}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer steam.Close()
+	a, e := newApp(ctx, t.TempDir(), &SteamClient{base: steam.URL, client: steam.Client()})
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := a.router()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if w.Code != 303 || w.Header().Get("Location") != "/setup" {
+		t.Fatal(w.Code)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/setup", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Validate and initialize SAT") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var fc *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "sat_form" {
+			fc = c
+		}
+	}
+	if fc == nil {
+		t.Fatal("No form cookie")
+	}
+	v := url.Values{"csrf": {fc.Value}, "api_key": {strings.Repeat("a", 32)}, "profile": {"76561198000000000"}, "timezone": {"UTC"}, "password": {"test-password-123"}, "confirm": {"test-password-123"}}
+	req := httptest.NewRequest("POST", "/setup", strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(fc)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var sc *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "sat_session" {
+			sc = c
+		}
+	}
+	if sc == nil {
+		t.Fatal("No session")
+	}
+	waitForTestSync(t, a)
+	a.mu.Lock()
+	a.db.Games["123"] = Game{Name: "Test Game", Tracked: true, Known: true, MyTotal: 5, GameTotal: 6, EverCompleted: true, LastAchievement: "2026-12-01", LastCompleted: "2025-01-01"}
+	a.mu.Unlock()
+	req = httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(sc)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Test Game") || !strings.Contains(w.Body.String(), "</html>") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	req = httptest.NewRequest("POST", "/sync", strings.NewReader("csrf=wrong"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(sc)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 403 {
+		t.Fatalf("Expected CSRF rejection, got %d", w.Code)
+	}
+}

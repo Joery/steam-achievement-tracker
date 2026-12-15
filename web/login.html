@@ -16,7 +16,13 @@
                 <span class="brand-mark">SAT</span>
                 <span>Steam Achievement Tracker</span>
             </a>
-            <h1>{{.Title}}</h1>
+            {{if .Settings}}
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <a class="btn btn-sm btn-outline-secondary" href="/" title="Back to dashboard">Back</a>
+                <h1 class="mb-0">{{.Title}}</h1>
+            </div>
+            {{else}}
+            <h1>{{.Title}}</h1>{{end}}
             {{if .Error}}
             <div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
             {{if .Setup}}
@@ -75,10 +81,6 @@
                     <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password" required>
                 </div>
                 <button type="submit" class="btn btn-primary w-100">Save settings</button>
-            </form>
-            <form method="post" action="/logout" class="mt-2">
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <button type="submit" class="btn btn-outline-secondary w-100">Log out</button>
             </form>
             {{else}}
             <form method="post" action="/login">
