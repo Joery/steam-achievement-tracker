@@ -379,7 +379,7 @@ func TestImportUniqueAppIDs(t *testing.T) {
 	}
 	header := "Game,App ID,My total,Game total,Last achievement\n"
 	w := post(header + "New game,102,0,2,\nOther,102,0,3,\n")
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "duplicate App ID 102") || len(a.db.Games) != 1 || !reflect.DeepEqual(before, a.db.Games["101"]) {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Duplicate App ID 102") || len(a.db.Games) != 1 || !reflect.DeepEqual(before, a.db.Games["101"]) {
 		t.Fatalf("Duplicate import modified data or was accepted: %d %s", w.Code, w.Body.String())
 	}
 	w = post(header + "New game,0101,0,2,\n")
