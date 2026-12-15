@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -18,6 +19,15 @@ import (
 
 var webFS embed.FS
 
+type SyncState struct {
+	Running  bool   `json:"running"`
+	Done     int    `json:"done"`
+	Total    int    `json:"total"`
+	Errors   int    `json:"errors"`
+	Message  string `json:"message"`
+	LastSync string `json:"last_sync"`
+}
+
 type App struct {
 	dir           string
 	mu            sync.Mutex
@@ -30,6 +40,7 @@ type App struct {
 	setupMu       sync.Mutex
 	steam         *SteamClient
 	templates     *template.Template
+	syncState     SyncState
 }
 
 func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
@@ -61,6 +72,7 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	if a.db.Games == nil {
 		a.db.Games = map[string]Game{}
 	}
+	a.syncState.LastSync = a.db.LastSync
 	a.templates = template.Must(template.ParseFS(webFS, "web/*.html"))
 	return a, nil
 }
@@ -90,6 +102,8 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("GET /settings", a.auth(a.settingsPage))
 	mux.HandleFunc("POST /settings", a.auth(a.settingsSubmit))
 	mux.HandleFunc("POST /logout", a.auth(a.logout))
+	mux.HandleFunc("GET /api/sync", a.auth(a.syncAPI))
+	mux.HandleFunc("POST /sync", a.auth(a.refresh))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -218,6 +232,7 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	a.config = &c
 	a.mu.Unlock()
 	a.newSession(w, r)
+	a.startSync("")
 	http.Redirect(w, r, "/", 303)
 }
 
@@ -337,5 +352,23 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 	if changed {
 		a.newSession(w, r)
 	}
+	http.Redirect(w, r, "/", 303)
+}
+
+func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
+	a.mu.Lock()
+	state := a.syncState
+	a.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(state)
+}
+
+func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
+	id := strings.TrimSpace(r.FormValue("id"))
+	if id != "" && !validAppID(id) {
+		http.Error(w, "Invalid App ID", 400)
+		return
+	}
+	a.startSync(id)
 	http.Redirect(w, r, "/", 303)
 }

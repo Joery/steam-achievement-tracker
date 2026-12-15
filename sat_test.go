@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPersistence(t *testing.T) {
@@ -91,6 +92,7 @@ func TestSetupAndAuthentication(t *testing.T) {
 	if sc == nil {
 		t.Fatal("No session")
 	}
+	waitForTestSync(t, a)
 	req = httptest.NewRequest("GET", "/settings", nil)
 	req.AddCookie(sc)
 	w = httptest.NewRecorder()
@@ -125,4 +127,23 @@ func TestLegacyPartialCounts(t *testing.T) {
 	if e == nil || !g.HasTotal() || g.GameTotal != 2 || g.HasUnlocked() || g.Complete() {
 		t.Fatalf("Unexpected partial stats: %+v, %v", g, e)
 	}
+}
+
+func waitForTestSync(t *testing.T, a *App) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		running := a.syncState.Running
+		lastSync := a.db.LastSync
+		a.mu.Unlock()
+		if !running {
+			if lastSync == "" {
+				t.Fatal("Initial sync did not finish")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("Initial sync did not finish")
 }
