@@ -22,14 +22,16 @@ type Config struct {
 }
 
 type AchievementSet struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Base             bool   `json:"base"`
-	Unlocked         int    `json:"unlocked"`
-	Total            int    `json:"total"`
-	LastAchievement  string `json:"last_achievement,omitempty"`
-	LastCompleted    string `json:"last_completed,omitempty"`
-	OfficialComplete *bool  `json:"steam_complete,omitempty"`
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	Base                bool   `json:"base"`
+	Unlocked            int    `json:"unlocked"`
+	Total               int    `json:"total"`
+	LastAchievement     string `json:"last_achievement,omitempty"`
+	LastCompleted       string `json:"last_completed,omitempty"`
+	OfficialComplete    *bool  `json:"steam_complete,omitempty"`
+	OfficialCompletedAt string `json:"steam_completed_at,omitempty"`
+	Eligible            *bool  `json:"steam_eligible,omitempty"`
 }
 
 type Game struct {
@@ -40,6 +42,8 @@ type Game struct {
 	UnlockedKnown   bool             `json:"unlocked_known,omitempty"`
 	TotalKnown      bool             `json:"total_known,omitempty"`
 	Tracked         bool             `json:"tracked"`
+	HasStats        bool             `json:"has_community_visible_stats,omitempty"`
+	Playtime        int              `json:"playtime_forever,omitempty"`
 	EverCompleted   bool             `json:"ever_completed"`
 	LastAchievement string           `json:"last_achievement,omitempty"`
 	LastCompleted   string           `json:"last_completed,omitempty"`
@@ -49,6 +53,7 @@ type Game struct {
 	Warning         string           `json:"sync_warning,omitempty"`
 	SteamComplete   *bool            `json:"steam_complete,omitempty"`
 	Sets            []AchievementSet `json:"sets,omitempty"`
+	SetsStale       bool             `json:"sets_stale,omitempty"`
 }
 
 type Database struct {

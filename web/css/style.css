@@ -699,3 +699,13 @@ h1 {
 .annual-table tbody tr {
     border-bottom: 1px solid var(--sat-border);
 }
+
+.sets {
+    font-size: 11px;
+    color: var(--sat-muted);
+    margin-top: 4px;
+}
+
+.sets summary {
+    cursor: pointer;
+}

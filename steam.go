@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +55,43 @@ func (s *SteamClient) deferRequests(wait time.Duration) {
 	}
 }
 
+type steamError struct {
+	Code   int
+	Path   string
+	Detail string
+}
+
+func (e *steamError) Error() string {
+	return fmt.Sprintf("%s: Steam HTTP %d%s", e.Path, e.Code, func() string {
+		if e.Detail != "" {
+			return " — " + e.Detail
+		}
+		return ""
+	}())
+}
+
+func forbidden(e error) bool {
+	var se *steamError
+	return errors.As(e, &se) && (se.Code == 403 || se.Code == 401)
+}
+
+var htmlTags = regexp.MustCompile(`<[^>]*>`)
+var secretPattern = regexp.MustCompile(`(?i)[a-f0-9]{32,}|(?:https?://[^\s]+)|(?:[0-9]{17})`)
+
+func safeDetail(raw, key string) string {
+	if key != "" {
+		raw = strings.ReplaceAll(raw, key, "[redacted]")
+	}
+	raw = html.UnescapeString(htmlTags.ReplaceAllString(raw, " "))
+	raw = secretPattern.ReplaceAllString(raw, "[redacted]")
+	raw = strings.Join(strings.Fields(raw), " ")
+	r := []rune(raw)
+	if len(r) > 220 {
+		raw = string(r[:220]) + "…"
+	}
+	return raw
+}
+
 func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst any) error {
 	var last error
 	q.Set("format", "json")
@@ -88,8 +127,9 @@ func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst an
 			}
 			code := resp.StatusCode
 			retryAfter := resp.Header.Get("Retry-After")
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
-			last = fmt.Errorf("Steam HTTP %d", code)
+			last = &steamError{Code: code, Path: path, Detail: safeDetail(string(raw), q.Get("key"))}
 			if code != 429 && code != 408 && code < 500 {
 				return last
 			}
@@ -115,9 +155,11 @@ func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst an
 }
 
 type OwnedGame struct {
-	AppID uint32 `json:"appid"`
-	Name  string `json:"name"`
-	Icon  string `json:"img_icon_url"`
+	AppID    uint32 `json:"appid"`
+	Name     string `json:"name"`
+	Icon     string `json:"img_icon_url"`
+	HasStats bool   `json:"has_community_visible_stats"`
+	Playtime int    `json:"playtime_forever"`
 }
 
 func (s *SteamClient) owned(ctx context.Context, c Config) ([]OwnedGame, error) {
@@ -127,12 +169,12 @@ func (s *SteamClient) owned(ctx context.Context, c Config) ([]OwnedGame, error) 
 			Games []OwnedGame `json:"games"`
 		} `json:"response"`
 	}
-	e := s.get(ctx, "/IPlayerService/GetOwnedGames/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "include_appinfo": {"1"}, "include_played_free_games": {"1"}}, &r)
+	e := s.get(ctx, "/IPlayerService/GetOwnedGames/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "include_appinfo": {"1"}, "include_played_free_games": {"1"}, "skip_unvetted_apps": {"0"}}, &r)
 	if e != nil {
 		return nil, e
 	}
 	if r.Response.Count == nil && r.Response.Games == nil {
-		return nil, errors.New("Steam library is not visible. Make game details public in your Steam privacy settings.")
+		return nil, errors.New("Steam library is not accessible with this API-key.")
 	}
 	return r.Response.Games, nil
 }
@@ -229,8 +271,8 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	var global globalResponse
 	var schema schemaResponse
 	var player playerResponse
-	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
 	se := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{"key": {c.APIKey}, "appid": {id}, "l": {"english"}}, &schema)
+	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
 	all := map[string]bool{}
 	if ge == nil && global.Percentages != nil {
 		for _, a := range global.Percentages.Achievements {
@@ -261,18 +303,27 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 		old.Error = ""
 		old.Warning = ""
 		old.LastChecked = timestamp(time.Now())
+		old.SteamComplete = nil
+		old.SetsStale = len(old.Sets) > 0
 		return old, nil
 	}
 	pe := s.get(ctx, "/ISteamUserStats/GetPlayerAchievements/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "appid": {id}, "l": {"english"}}, &player)
 	if pe != nil || !player.Stats.Success {
 		if pe == nil {
-			pe = errors.New("Steam player achievements are unavailable")
+			pe = errors.New("GetPlayerAchievements: " + safeDetail(player.Stats.Error, c.APIKey) + " (Personal data unavailable)")
 		}
-		if !old.HasTotal() && len(all) > 0 {
+		if len(all) > 0 && (!old.HasTotal() || len(all) > old.GameTotal) {
 			old.GameTotal = len(all)
 			old.TotalKnown = true
 		}
 		return old, pe
+	}
+	if player.Stats.Achievements == nil && len(all) > 0 {
+		if !old.HasTotal() {
+			old.GameTotal = len(all)
+			old.TotalKnown = true
+		}
+		return old, errors.New("GetPlayerAchievements: Missing achievement list")
 	}
 	if player.Stats.Name != "" && (old.Name == "" || old.Name == "App "+id) {
 		old.Name = player.Stats.Name
@@ -300,6 +351,8 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	old.MyTotal = len(got)
 	old.GameTotal = len(all)
 	old.Known = true
+	old.SteamComplete = nil
+	old.SetsStale = len(old.Sets) > 0
 	old.Error = ""
 	old.Warning = ""
 	old.LastChecked = timestamp(time.Now())
@@ -313,7 +366,9 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	if old.Complete() {
 		old.Tracked = true
 		old.EverCompleted = true
-		old.LastCompleted = old.LastAchievement
+		if old.LastAchievement != "" {
+			old.LastCompleted = old.LastAchievement
+		}
 	}
 	return old, nil
 }

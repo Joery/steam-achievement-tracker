@@ -141,6 +141,12 @@
                                             {{else if .Warning}}
                                             <small class="game-note text-warning" title="{{.Warning}}">Partial data</small>
                                             {{end}}
+                                            {{if gt (len .Sets) 1}}
+                                            <details class="sets">
+                                                <summary>{{len .Sets}} achievement sets{{if .SetsStale}} (last known){{end}}</summary>
+                                                {{range .Sets}}<div>{{.Name}}: {{.Unlocked}}/{{.Total}}{{if .LastCompleted}} · {{.LastCompleted}}{{end}}</div>{{end}}
+                                            </details>
+                                            {{end}}
                                         </div>
                                     </div>
                                 </td>

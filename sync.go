@@ -59,6 +59,8 @@ func (a *App) runSync(c Config, only string) {
 			if validHex(o.Icon, 40) {
 				g.IconHash = o.Icon
 			}
+			g.HasStats = o.HasStats
+			g.Playtime = o.Playtime
 			a.db.Games[id] = g
 		}
 		a.mu.Unlock()
@@ -89,6 +91,21 @@ func (a *App) runSync(c Config, only string) {
 	a.syncState.Total = len(ids)
 	a.syncState.Message = "Reading achievement data"
 	a.mu.Unlock()
+	modern := false
+	probeID := ""
+	var probeResult Game
+	for _, id := range ids {
+		a.mu.Lock()
+		g := a.db.Games[id]
+		a.mu.Unlock()
+		if only == "" && g.GameTotal <= 0 && !g.HasStats {
+			continue
+		}
+		if result, err := a.steam.modernStats(a.ctx, c, id, g); err == nil {
+			modern, probeID, probeResult = true, id, result
+		}
+		break
+	}
 	jobs := make(chan string)
 	var workers sync.WaitGroup
 	for i := 0; i < 4; i++ {
@@ -102,7 +119,13 @@ func (a *App) runSync(c Config, only string) {
 				a.mu.Lock()
 				old := a.db.Games[id]
 				a.mu.Unlock()
-				g, e := a.steam.stats(a.ctx, c, id, old)
+				var g Game
+				var e error
+				if id == probeID {
+					g = probeResult
+				} else {
+					g, e = a.steam.preferredStats(a.ctx, c, id, old, modern)
+				}
 				a.mu.Lock()
 				current := a.db.Games[id]
 				if e != nil {
@@ -126,9 +149,7 @@ func (a *App) runSync(c Config, only string) {
 					}
 					if len(g.Sets) == 0 {
 						g.Sets = current.Sets
-					}
-					if g.SteamComplete == nil {
-						g.SteamComplete = current.SteamComplete
+						g.SetsStale = true
 					}
 				}
 				a.db.Games[id] = g

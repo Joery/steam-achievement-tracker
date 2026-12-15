@@ -443,3 +443,75 @@ func TestHTTPExport(t *testing.T) {
 		t.Fatalf("Export roundtrip: %+v %v", rows, err)
 	}
 }
+
+func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
+	var stage atomic.Int32
+	legacyCalls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetGameAchievements/v1/":
+			if !strings.Contains(r.URL.Query().Get("input_json"), `"appid":123`) {
+				t.Error("Missing service input")
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_name":"base-a","internal_key":1,"groupid":0},{"internal_name":"base-b","internal_key":2,"groupid":0},{"internal_name":"dlc-a","internal_key":3,"groupid":7}],"groups":[{"groupid":0,"localized_name":"Base Game","total_achievements":2},{"groupid":7,"localized_name":"DLC","dlcappid":456,"total_achievements":1}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			if stage.Load() == 2 {
+				fmt.Fprint(w, `{"response":{"schema_hash":99,"achievements":[]}}`)
+				return
+			}
+			if stage.Load() == 0 {
+				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1704067200},{"internal_key":2,"unlocked":true,"unlock_time":1704067200},{"internal_key":3,"unlocked":false}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true,"time_completed":1704067200},{"groupid":7,"is_achievable":false,"is_completed":false}]}}`)
+			} else {
+				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1704067200},{"internal_key":2,"unlocked":true,"unlock_time":1704067200},{"internal_key":3,"unlocked":true,"unlock_time":1767225600}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true},{"groupid":7,"is_achievable":true,"is_completed":true}]}}`)
+			}
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"base-a"},{"name":"base-b"},{"name":"dlc-a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"gameName":"Example","availableGameStats":{"achievements":[{"name":"base-a"},{"name":"base-b"},{"name":"dlc-a"}]}}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			legacyCalls.Add(1)
+			w.WriteHeader(403)
+			fmt.Fprint(w, "Private profile")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
+	old := Game{Name: "Example", Tracked: true, EverCompleted: true, LastCompleted: "2024-01-01"}
+	g, e := s.preferredStats(context.Background(), c, "123", old, true)
+	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || g.SteamComplete == nil || !*g.SteamComplete || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2024-01-01T00:00:00Z" || legacyCalls.Load() != 0 {
+		t.Fatalf("Modern: %+v %v", g, e)
+	}
+	stage.Store(1)
+	g, e = s.preferredStats(context.Background(), c, "123", g, true)
+	if e != nil || !g.Complete() || g.LastCompleted != "2026-01-01T00:00:00Z" {
+		t.Fatalf("Completion: %+v %v", g, e)
+	}
+	stats, unknown := annualStats(Database{Games: map[string]Game{"123": g}}, time.UTC)
+	if unknown != 0 || len(stats) != 2 || stats[0] != (YearStat{2026, 0, 1}) || stats[1] != (YearStat{2024, 1, 0}) {
+		t.Fatalf("Set years %+v %d", stats, unknown)
+	}
+	stage.Store(2)
+	prev := g
+	g, e = s.preferredStats(context.Background(), c, "123", prev, true)
+	if !forbidden(e) || g.MyTotal != prev.MyTotal || legacyCalls.Load() != 1 {
+		t.Fatalf("Fallback failure: %+v %v", g, e)
+	}
+}
+
+func TestErrorRedaction(t *testing.T) {
+	key := strings.Repeat("A", 32)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(403)
+		fmt.Fprintf(w, "<p>Private profile %s 76561198000000000 https://example.com/?key=%s</p>", key, key)
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	var result any
+	e := s.get(context.Background(), "/test/", url.Values{"key": {key}}, &result)
+	if !forbidden(e) || strings.Contains(e.Error(), key) || strings.Contains(e.Error(), "76561198000000000") || !strings.Contains(e.Error(), "Private profile") {
+		t.Fatal(e)
+	}
+}
