@@ -1,0 +1,16 @@
+services:
+  sat:
+    cap_drop:
+      - ALL
+    container_name: steam-achievement-tracker
+    image: ghcr.io/joery/steam-achievement-tracker:latest
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges=true
+    volumes:
+      - sat-data:/data
+
+volumes:
+  sat-data:
