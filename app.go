@@ -107,6 +107,8 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /sync", a.auth(a.refresh))
 	mux.HandleFunc("POST /track", a.auth(a.track))
 	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
+	mux.HandleFunc("GET /export", a.auth(a.export))
+	mux.HandleFunc("POST /import", a.auth(a.importGames))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -497,4 +499,76 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	http.ServeFile(w, r, filepath.Join(a.dir, "icons", name))
+}
+
+func (a *App) export(w http.ResponseWriter, r *http.Request, s Session) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	tz, e := time.LoadLocation(a.config.TimeZone)
+	if e != nil {
+		tz = time.UTC
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, exportFilename(time.Now(), tz)))
+	if e = exportCSV(w, a.db, tz); e != nil {
+		log.Print("CSV export failed: ", e)
+	}
+}
+
+func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
+	f, _, e := r.FormFile("csv")
+	if e != nil {
+		http.Error(w, "Choose a CSV file", 400)
+		return
+	}
+	defer f.Close()
+	rows, e := parseCSV(f)
+	if e != nil {
+		http.Error(w, e.Error(), 400)
+		return
+	}
+	historical := r.FormValue("historical") == "1"
+	a.mu.Lock()
+	for _, row := range rows {
+		g, exists := a.db.Games[row.ID]
+		g.Tracked = true
+		if !exists || g.Name == "" {
+			g.Name = row.Name
+		}
+		if !g.Known && g.LastChecked == "" {
+			if !g.HasUnlocked() && row.MyKnown {
+				g.MyTotal = row.My
+				g.UnlockedKnown = true
+				g.LastAchievement = row.Date
+			}
+			if !g.HasTotal() && row.TotalKnown {
+				g.GameTotal = row.Total
+				g.TotalKnown = true
+			}
+			g.Known = row.Known && g.MyTotal == row.My && g.GameTotal == row.Total
+		}
+		if row.Known && row.Total > 0 && row.My == row.Total {
+			g.EverCompleted = true
+			if g.LastCompleted == "" {
+				g.LastCompleted = row.Date
+			}
+		}
+		if historical {
+			g.EverCompleted = true
+		}
+		if g.Complete() {
+			g.EverCompleted = true
+			if g.LastCompleted == "" {
+				g.LastCompleted = g.LastAchievement
+			}
+		}
+		a.db.Games[row.ID] = g
+	}
+	e = a.saveLocked()
+	a.mu.Unlock()
+	if e != nil {
+		http.Error(w, "Could not save imported data", 500)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/?message=Imported+%d+games", len(rows)), 303)
 }

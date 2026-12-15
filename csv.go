@@ -1,0 +1,191 @@
+package main
+
+import (
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type ImportRow struct {
+	ID, Name, Date string
+	My, Total      int
+	Known          bool
+	MyKnown        bool
+	TotalKnown     bool
+}
+
+func normalizeHeader(v string) string {
+	v = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(v, "\ufeff")))
+	v = strings.NewReplacer("_", " ", "-", " ").Replace(v)
+	return strings.Join(strings.Fields(v), " ")
+}
+
+func parseCSV(r io.Reader) ([]ImportRow, error) {
+	const maxCSV = 10 << 20
+	b, e := io.ReadAll(io.LimitReader(r, maxCSV+1))
+	if e != nil {
+		return nil, e
+	}
+	if len(b) > maxCSV {
+		return nil, errors.New("CSV exceeds 10 MB")
+	}
+	text := strings.TrimPrefix(string(b), "\ufeff")
+	if strings.TrimSpace(text) == "" {
+		return nil, errors.New("CSV is empty")
+	}
+	cr := csv.NewReader(strings.NewReader(text))
+	first := strings.SplitN(text, "\n", 2)[0]
+	if strings.Count(first, ";") > strings.Count(first, ",") {
+		cr.Comma = ';'
+	}
+	cr.TrimLeadingSpace = true
+	h, e := cr.Read()
+	if e != nil {
+		return nil, errors.New("Could not read CSV header")
+	}
+	columns := map[string]int{}
+	for i, v := range h {
+		columns[normalizeHeader(v)] = i
+	}
+	find := func(names ...string) int {
+		for _, n := range names {
+			if i, ok := columns[n]; ok {
+				return i
+			}
+		}
+		return -1
+	}
+	ni := find("name", "title", "game", "game name")
+	ii := find("id", "appid", "app id", "steam app id")
+	mi := find("my total", "my achievements", "achievements unlocked")
+	ti := find("game total", "total achievements", "achievements total")
+	di := find("date of last achievement", "date", "last achievement", "last unlock")
+	if ni < 0 || ii < 0 || mi < 0 {
+		return nil, errors.New("CSV needs Game, App ID and My total columns")
+	}
+	rows := []ImportRow{}
+	seen := map[string]bool{}
+	line := 1
+	for {
+		line++
+		row, e := cr.Read()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return nil, fmt.Errorf("Invalid CSV near row %d", line)
+		}
+		get := func(i int) string {
+			if i < 0 || i >= len(row) {
+				return ""
+			}
+			return strings.TrimSpace(row[i])
+		}
+		id := get(ii)
+		if !validAppID(id) {
+			return nil, fmt.Errorf("Row %d: Invalid Steam App ID", line)
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("Row %d: Duplicate App ID %s", line, id)
+		}
+		seen[id] = true
+		name := get(ni)
+		if strings.HasPrefix(name, "'") && unsafeCSV(name[1:]) {
+			name = name[1:]
+		}
+		if name == "" {
+			name = "App " + id
+		}
+		my := 0
+		myKnown := false
+		if v := get(mi); v != "" {
+			my, e = strconv.Atoi(v)
+			if e != nil || my < 0 || my > 10000000 {
+				return nil, fmt.Errorf("Row %d: Invalid My total", line)
+			}
+			myKnown = true
+		}
+		total := 0
+		known := false
+		if v := get(ti); v != "" {
+			total, e = strconv.Atoi(v)
+			if e != nil || total < my || total > 10000000 {
+				return nil, fmt.Errorf("Row %d: Invalid Game total", line)
+			}
+			known = true
+		}
+		date := get(di)
+		if date != "" {
+			if _, e = time.Parse("2006-01-02", date); e != nil {
+				if t, e := time.Parse(time.RFC3339, date); e == nil {
+					date = timestamp(t)
+				} else {
+					return nil, fmt.Errorf("Row %d: Last achievement must be YYYY-MM-DD or an ISO timestamp", line)
+				}
+			}
+		}
+		rows = append(rows, ImportRow{ID: id, Name: name, Date: date, My: my, Total: total, Known: myKnown && known, MyKnown: myKnown, TotalKnown: known})
+		if len(rows) > 50000 {
+			return nil, errors.New("CSV exceeds 50,000 games")
+		}
+	}
+	return rows, nil
+}
+
+func unsafeCSV(s string) bool { return len(s) > 0 && strings.ContainsRune("=+-@\t\r\n", rune(s[0])) }
+
+func csvSafe(s string) string {
+	if unsafeCSV(s) {
+		return "'" + s
+	}
+	return s
+}
+
+func exportFilename(now time.Time, tz *time.Location) string {
+	return "sat-games-" + now.In(tz).Format("20060102150405") + ".csv"
+}
+
+func exportCSV(w io.Writer, db Database, tz *time.Location) error {
+	if _, e := io.WriteString(w, "\ufeff"); e != nil {
+		return e
+	}
+	cw := csv.NewWriter(w)
+	cw.UseCRLF = true
+	if e := cw.Write([]string{"Game", "App ID", "My total", "Game total", "Last achievement"}); e != nil {
+		return e
+	}
+	ids := []string{}
+	for id, g := range db.Games {
+		if g.Tracked {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		return strings.ToLower(db.Games[ids[i]].Name) < strings.ToLower(db.Games[ids[j]].Name)
+	})
+	for _, id := range ids {
+		g := db.Games[id]
+		total := ""
+		if g.HasTotal() {
+			total = strconv.Itoa(g.GameTotal)
+		}
+		my := ""
+		if g.HasUnlocked() {
+			my = strconv.Itoa(g.MyTotal)
+		}
+		date := formatDate(g.LastAchievement, tz)
+		if date == "-" {
+			date = ""
+		}
+		if e := cw.Write([]string{csvSafe(g.Name), id, my, total, date}); e != nil {
+			return e
+		}
+	}
+	cw.Flush()
+	return cw.Error()
+}
