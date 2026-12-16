@@ -175,9 +175,9 @@ func TestCompletionLifecycle(t *testing.T) {
 		case "/ISteamUserStats/GetPlayerAchievements/v1/":
 			switch stage.Load() {
 			case 0, 1:
-				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1704067200}]}}`)
+				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1735689600}]}}`)
 			case 2:
-				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1704067200},{"apiname":"b","achieved":1,"unlocktime":1767225600}]}}`)
+				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1735689600},{"apiname":"b","achieved":1,"unlocktime":1767225600}]}}`)
 			default:
 				w.WriteHeader(403)
 			}
@@ -191,12 +191,12 @@ func TestCompletionLifecycle(t *testing.T) {
 	c := Config{APIKey: "test", SteamID: "76561198000000000"}
 	ctx := context.Background()
 	g, e := s.stats(ctx, c, "123", Game{})
-	if e != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.GameTotal != 1 || g.LastCompleted != "2024-01-01T00:00:00Z" {
+	if e != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.GameTotal != 1 || g.LastCompleted != "2025-01-01T00:00:00Z" {
 		t.Fatalf("Initial: %+v %v", g, e)
 	}
 	stage.Store(1)
 	g, e = s.stats(ctx, c, "123", g)
-	if e != nil || g.Status() != "Recomplete" || g.GameTotal != 2 || g.MyTotal != 1 || g.LastCompleted != "2024-01-01T00:00:00Z" {
+	if e != nil || g.Status() != "Recomplete" || g.GameTotal != 2 || g.MyTotal != 1 || g.LastCompleted != "2025-01-01T00:00:00Z" {
 		t.Fatalf("Reopened: %+v %v", g, e)
 	}
 	stage.Store(2)
@@ -270,7 +270,7 @@ func TestHTTPSetupAndDashboard(t *testing.T) {
 	}
 	waitForTestSync(t, a)
 	a.mu.Lock()
-	a.db.Games["123"] = Game{Name: "Test Game", Tracked: true, Known: true, MyTotal: 5, GameTotal: 6, EverCompleted: true, LastAchievement: "2026-12-01", LastCompleted: "2025-01-01"}
+	a.db.Games["123"] = Game{Name: "Test Game", Tracked: true, Known: true, MyTotal: 5, GameTotal: 6, EverCompleted: true, LastAchievement: "2026-01-01", LastCompleted: "2025-01-01"}
 	a.mu.Unlock()
 	req = httptest.NewRequest("GET", "/", nil)
 	req.AddCookie(sc)
@@ -290,25 +290,25 @@ func TestHTTPSetupAndDashboard(t *testing.T) {
 }
 
 func TestAnnualStats(t *testing.T) {
-	db := Database{Games: map[string]Game{"1": {Tracked: true, EverCompleted: true, LastCompleted: "2026-01-01"}, "2": {Tracked: true, Sets: []AchievementSet{{ID: "base", Base: true, LastCompleted: "2024-01-01"}, {ID: "dlc", LastCompleted: "2026-02-01"}, {ID: "dlc", LastCompleted: "2026-02-01"}}}, "3": {Tracked: true, EverCompleted: true}}}
+	db := Database{Games: map[string]Game{"1": {Tracked: true, EverCompleted: true, LastCompleted: "2026-01-01"}, "2": {Tracked: true, Sets: []AchievementSet{{ID: "base", Base: true, LastCompleted: "2025-01-01"}, {ID: "dlc", LastCompleted: "2026-01-01"}, {ID: "dlc", LastCompleted: "2026-01-01"}}}, "3": {Tracked: true, EverCompleted: true}}}
 	years, unknown := annualStats(db, time.UTC)
-	if len(years) != 2 || years[0] != (YearStat{2026, 1, 1}) || years[1] != (YearStat{2024, 1, 0}) || unknown != 1 {
+	if len(years) != 2 || years[0] != (YearStat{2026, 1, 1}) || years[1] != (YearStat{2025, 1, 0}) || unknown != 1 {
 		t.Fatalf("%+v / %d", years, unknown)
 	}
 }
 
 func TestCSV(t *testing.T) {
-	rows, e := parseCSV(strings.NewReader("\ufeffTitle;ID;My Achievements;Total Achievements;Date\nGame;123;5;6;2026-12-01\n"))
+	rows, e := parseCSV(strings.NewReader("\ufeffTitle;ID;My Achievements;Total Achievements;Date\nGame;123;5;6;2026-01-01\n"))
 	if e != nil || len(rows) != 1 || rows[0].Total != 6 || !rows[0].Known {
 		t.Fatalf("%+v %v", rows, e)
 	}
-	db := Database{Games: map[string]Game{"123": {Name: "Game", Tracked: true, Known: true, MyTotal: 5, GameTotal: 6, LastAchievement: "2026-12-01"}}}
+	db := Database{Games: map[string]Game{"123": {Name: "Game", Tracked: true, Known: true, MyTotal: 5, GameTotal: 6, LastAchievement: "2026-01-01"}}}
 	var out strings.Builder
 	if e = exportCSV(&out, db, time.UTC); e != nil {
 		t.Fatal(e)
 	}
 	rows, e = parseCSV(strings.NewReader(out.String()))
-	if e != nil || len(rows) != 1 || rows[0].Date != "2026-12-01" {
+	if e != nil || len(rows) != 1 || rows[0].Date != "2026-01-01" {
 		t.Fatal(out.String(), rows, e)
 	}
 	if _, e = parseCSV(strings.NewReader("Name,ID,My Total,Game Total\nA,123,1,2\nB,123,0,1\n")); e == nil {
@@ -351,7 +351,7 @@ func TestImportUniqueAppIDs(t *testing.T) {
 	}
 	a.config = &Config{TimeZone: "UTC"}
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
-	a.db.Games["101"] = Game{Name: "Custom name", Tracked: true, Known: true, MyTotal: 2, GameTotal: 3, LastChecked: "2026-12-14T16:00:00Z", LastAchievement: "2026-12-13"}
+	a.db.Games["101"] = Game{Name: "Custom name", Tracked: true, Known: true, MyTotal: 2, GameTotal: 3, LastChecked: "2026-01-01T00:00:00Z", LastAchievement: "2026-01-01"}
 	if err := a.saveLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestImportUniqueAppIDs(t *testing.T) {
 	if w.Code != http.StatusBadRequest || len(a.db.Games) != 1 {
 		t.Fatal("Noncanonical App ID was accepted")
 	}
-	valid := header + "Imported name,101,0,10,2020-01-01\nSame name,102,0,2,\nSame name,103,0,3,\n"
+	valid := header + "Imported name,101,0,10,2025-01-01\nSame name,102,0,2,\nSame name,103,0,3,\n"
 	for i := 0; i < 2; i++ {
 		w = post(valid)
 		if w.Code != http.StatusSeeOther || len(a.db.Games) != 3 || !reflect.DeepEqual(before, a.db.Games["101"]) || !a.db.Games["102"].Tracked || !a.db.Games["103"].Tracked {
@@ -406,7 +406,7 @@ func TestCSVFilenameAndHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := exportFilename(time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC), tz); got != "sat-games-20261214190000.csv" {
+	if got := exportFilename(time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), tz); got != "sat-games-20260101000000.csv" {
 		t.Fatal(got)
 	}
 	var out strings.Builder
@@ -416,7 +416,7 @@ func TestCSVFilenameAndHeaders(t *testing.T) {
 	if !strings.HasPrefix(out.String(), "\ufeffGame,App ID,My total,Game total,Last achievement\r\n") {
 		t.Fatal(out.String())
 	}
-	for _, input := range []string{"Game,App ID,My total,Game total,Last achievement\nA,123,1,1,2026-12-01\nA,123,1,1,2026-12-01\n", "Game,App ID,My total\nA,0123,1\n"} {
+	for _, input := range []string{"Game,App ID,My total,Game total,Last achievement\nA,123,1,1,2026-01-01\nA,123,1,1,2026-01-01\n", "Game,App ID,My total\nA,0123,1\n"} {
 		if _, err := parseCSV(strings.NewReader(input)); err == nil {
 			t.Fatal("Invalid App ID accepted")
 		}
@@ -430,7 +430,7 @@ func TestHTTPExport(t *testing.T) {
 	}
 	a.config = &Config{TimeZone: "Europe/Amsterdam"}
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
-	a.db.Games["101"] = Game{Name: "Tracked game", Tracked: true, Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2026-12-14T23:30:00Z"}
+	a.db.Games["101"] = Game{Name: "Tracked game", Tracked: true, Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2025-12-31T23:00:00Z"}
 	a.db.Games["102"] = Game{Name: "Untracked game"}
 	req := httptest.NewRequest("GET", "/export", nil)
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
@@ -441,7 +441,7 @@ func TestHTTPExport(t *testing.T) {
 		t.Fatalf("Export failed: %d %v", w.Code, w.Header())
 	}
 	rows, err := parseCSV(w.Body)
-	if err != nil || len(rows) != 1 || rows[0].ID != "101" || rows[0].Date != "2026-12-15" {
+	if err != nil || len(rows) != 1 || rows[0].ID != "101" || rows[0].Date != "2026-01-01" {
 		t.Fatalf("Export roundtrip: %+v %v", rows, err)
 	}
 }
@@ -462,9 +462,9 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 				return
 			}
 			if stage.Load() == 0 {
-				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1704067200},{"internal_key":2,"unlocked":true,"unlock_time":1704067200},{"internal_key":3,"unlocked":false}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true,"time_completed":1704067200},{"groupid":7,"is_achievable":false,"is_completed":false}]}}`)
+				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1735689600},{"internal_key":2,"unlocked":true,"unlock_time":1735689600},{"internal_key":3,"unlocked":false}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true,"time_completed":1735689600},{"groupid":7,"is_achievable":false,"is_completed":false}]}}`)
 			} else {
-				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1704067200},{"internal_key":2,"unlocked":true,"unlock_time":1704067200},{"internal_key":3,"unlocked":true,"unlock_time":1767225600}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true},{"groupid":7,"is_achievable":true,"is_completed":true}]}}`)
+				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1735689600},{"internal_key":2,"unlocked":true,"unlock_time":1735689600},{"internal_key":3,"unlocked":true,"unlock_time":1767225600}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true},{"groupid":7,"is_achievable":true,"is_completed":true}]}}`)
 			}
 		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
 			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"base-a"},{"name":"base-b"},{"name":"dlc-a"}]}}`)
@@ -481,9 +481,9 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 	defer server.Close()
 	s := &SteamClient{base: server.URL, client: server.Client()}
 	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
-	old := Game{Name: "Example", Tracked: true, EverCompleted: true, LastCompleted: "2024-01-01"}
+	old := Game{Name: "Example", Tracked: true, EverCompleted: true, LastCompleted: "2025-01-01"}
 	g, e := s.preferredStats(context.Background(), c, "123", old, true)
-	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || g.SteamComplete == nil || !*g.SteamComplete || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2024-01-01T00:00:00Z" || legacyCalls.Load() != 0 {
+	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || g.SteamComplete == nil || !*g.SteamComplete || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2025-01-01T00:00:00Z" || legacyCalls.Load() != 0 {
 		t.Fatalf("Modern: %+v %v", g, e)
 	}
 	stage.Store(1)
@@ -492,7 +492,7 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 		t.Fatalf("Completion: %+v %v", g, e)
 	}
 	stats, unknown := annualStats(Database{Games: map[string]Game{"123": g}}, time.UTC)
-	if unknown != 0 || len(stats) != 2 || stats[0] != (YearStat{2026, 0, 1}) || stats[1] != (YearStat{2024, 1, 0}) {
+	if unknown != 0 || len(stats) != 2 || stats[0] != (YearStat{2026, 0, 1}) || stats[1] != (YearStat{2025, 1, 0}) {
 		t.Fatalf("Set years %+v %d", stats, unknown)
 	}
 	stage.Store(2)
@@ -657,9 +657,9 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 		t.Fatal(e)
 	}
 	a.config = &Config{Version: 1, SteamID: "76561198000000000", SteamName: "Example", APIKey: strings.Repeat("a", 32), TimeZone: "Europe/Amsterdam", PasswordHash: strings.Repeat("a", 64), PasswordSalt: strings.Repeat("b", 64)}
-	a.db.LastSync = "2026-12-14T10:50:00Z"
-	a.db.Games["101"] = Game{Name: "Hidden Test", Tracked: true, Known: true, MyTotal: 10, GameTotal: 10, EverCompleted: true, LastCompleted: "2026-12-01"}
-	a.db.Games["102"] = Game{Name: "Visible Test", Tracked: true, Known: true, MyTotal: 2, GameTotal: 2, LastAchievement: "2026-12-15T12:00:00Z", EverCompleted: true, LastCompleted: "2026-12-15T12:00:00Z"}
+	a.db.LastSync = "2025-12-31T23:00:00Z"
+	a.db.Games["101"] = Game{Name: "Hidden Test", Tracked: true, Known: true, MyTotal: 10, GameTotal: 10, EverCompleted: true, LastCompleted: "2026-01-01"}
+	a.db.Games["102"] = Game{Name: "Visible Test", Tracked: true, Known: true, MyTotal: 2, GameTotal: 2, LastAchievement: "2025-12-31T23:00:00Z", EverCompleted: true, LastCompleted: "2025-12-31T23:00:00Z"}
 	a.db.Games["103"] = Game{Name: "Z Higher", Known: true, MyTotal: 501, GameTotal: 1000}
 	a.db.Games["104"] = Game{Name: "A Lower", Known: true, MyTotal: 500, GameTotal: 1000}
 	a.db.Games["105"] = Game{Name: "Untouched", Known: true, GameTotal: 4}
