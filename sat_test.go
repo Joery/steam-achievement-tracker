@@ -617,3 +617,15 @@ func TestArtworkQueueCachedIcon(t *testing.T) {
 		t.Fatal("Cached icon queued")
 	}
 }
+
+func TestQueueIndividualSync(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{TimeZone: "UTC"}
+	a.syncState.Running = true
+	if !a.startSync("123") || !a.startSync("123") || a.startSync("") || len(a.pending) != 1 || !a.pending["123"] {
+		t.Fatal("Individual queue not deduplicated")
+	}
+}

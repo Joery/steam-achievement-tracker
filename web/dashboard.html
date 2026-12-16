@@ -181,7 +181,7 @@
                                     <form method="post" action="/sync">
                                         <input type="hidden" name="csrf" value="{{$.CSRF}}">
                                         <input type="hidden" name="id" value="{{.ID}}">
-                                        <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh this game" {{if $.Sync.Running}}disabled{{end}}>Refresh</button>
+                                        <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh this game">Refresh</button>
                                     </form>
                                 </td>
                             </tr>{{end}}

@@ -18,6 +18,10 @@ func (a *App) startSync(id string) bool {
 		return false
 	}
 	if a.syncState.Running {
+		if id != "" {
+			a.pending[id] = true
+			return true
+		}
 		return false
 	}
 	c := *a.config
@@ -50,6 +54,19 @@ func (a *App) runSync(c Config, only string) {
 			a.syncState.Message = "Could not persist sync, check data volume"
 			a.syncState.Warning = true
 			log.Print("Save failed: ", e)
+		}
+		next := ""
+		if a.ctx.Err() == nil {
+			for id := range a.pending {
+				next = id
+				delete(a.pending, id)
+				break
+			}
+		}
+		if next != "" {
+			c := *a.config
+			a.syncState = SyncState{Running: true, Message: "Synchronizing queued game " + a.db.Games[next].Name, LastSync: a.db.LastSync, FullSummary: a.db.LastSummary, Individual: true}
+			go a.runSync(c, next)
 		}
 		a.mu.Unlock()
 	}

@@ -40,6 +40,7 @@ type SyncState struct {
 }
 
 type App struct {
+	pending       map[string]bool
 	iconPending   map[string]bool
 	iconSlots     chan struct{}
 	dir           string
@@ -63,7 +64,7 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	if e := os.Chmod(dir, 0700); e != nil {
 		return nil, e
 	}
-	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3)}
+	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3)}
 	var c Config
 	if e := readJSON(filepath.Join(dir, "config.json"), &c); e == nil {
 		if c.Version != 1 || !validSteamID(c.SteamID) || c.APIKey == "" || !validHex(c.PasswordHash, 64) || !validHex(c.PasswordSalt, 64) {
