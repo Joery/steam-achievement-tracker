@@ -39,7 +39,7 @@
     const tbody = document.querySelector('#games-table tbody');
     if (tbody) {
         const rows = [...tbody.rows];
-        let filter = 'all';
+        let filter = new URLSearchParams(location.search).get('view') === 'hidden' ? 'Hidden' : 'all';
         let sortKey = 'name';
         let direction = 1;
         const search = document.getElementById('game-search');
@@ -47,12 +47,12 @@
             const q = search.value.toLowerCase().trim();
             let n = 0;
             for (const row of rows) {
-                const visible = (filter === 'all' || filter === row.dataset.status) && (row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q));
+                const visible = (filter === 'Hidden' ? row.dataset.hidden === 'true' : row.dataset.hidden !== 'true' && (filter === 'all' || filter === row.dataset.status)) && (row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q));
                 row.hidden = !visible;
                 if (visible)
                     n++;
             }
-            document.getElementById('visible-count').textContent = `${n} of ${rows.length} games`;
+            document.getElementById('visible-count').textContent = `${n} of ${rows.filter(row => filter === 'Hidden' ? row.dataset.hidden === 'true' : row.dataset.hidden !== 'true').length} games`;
             document.getElementById('no-games').hidden = n !== 0;
             document.querySelectorAll('.filter').forEach(b => { b.classList.toggle('active', b.dataset.filter === filter); b.setAttribute('aria-pressed', String(b.dataset.filter === filter)); });
         }

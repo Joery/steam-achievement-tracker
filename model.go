@@ -35,6 +35,7 @@ type AchievementSet struct {
 }
 
 type Game struct {
+	Hidden          bool             `json:"hidden,omitempty"`
 	IconAttempt     string           `json:"icon_attempt,omitempty"`
 	Name            string           `json:"name"`
 	MyTotal         int              `json:"my_total"`
@@ -237,7 +238,7 @@ func annualStats(db Database, tz *time.Location) ([]YearStat, int) {
 		years[y] = s
 	}
 	for _, g := range db.Games {
-		if !g.Tracked {
+		if !g.Tracked || g.Hidden {
 			continue
 		}
 		if len(g.Sets) == 0 {

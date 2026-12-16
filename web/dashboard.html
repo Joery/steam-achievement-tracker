@@ -92,6 +92,7 @@
                         <button type="button" class="filter" data-filter="Recomplete">Recomplete</button>
                         <button type="button" class="filter" data-filter="In progress">In progress</button>
                         <button type="button" class="filter" data-filter="Unknown">Unknown</button>
+                        <button type="button" class="filter" data-filter="Hidden">Hidden ({{.HiddenCount}})</button>
                     </div>
                     <input id="game-search" class="form-control search" type="search" placeholder="Search name or App ID..." aria-label="Search tracked games">
                 </div>
@@ -128,12 +129,12 @@
                                     <button data-sort="date">Last achievement <span>↕</span>
                                     </button>
                                 </th>
-                                <th class="text-end">Sync</th>
+                                <th class="text-end">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {{range .Rows}}
-                            <tr data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.Date}}">
+                            {{range .AllRows}}
+                            <tr {{if .Hidden}}hidden{{end}} data-hidden="{{.Hidden}}" data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.Date}}">
                                 <td>
                                     <div class="game-cell">
                                         {{if .HasIcon}}
@@ -178,11 +179,18 @@
                                 <td class="muted steam-status" >{{.SteamStatus}}</td>
                                 <td class="mono date-cell">{{.Date}}</td>
                                 <td class="text-end">
-                                    <form method="post" action="/sync">
-                                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                                        <input type="hidden" name="id" value="{{.ID}}">
-                                        <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh this game">Refresh</button>
-                                    </form>
+                                    <div class="row-actions">
+                                        <form method="post" action="/sync">
+                                            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                            <input type="hidden" name="id" value="{{.ID}}">
+                                            <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh this game">Refresh</button>
+                                        </form>
+                                        <form method="post" action="/hide">
+                                            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                            <input type="hidden" name="id" value="{{.ID}}">
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="{{if .Hidden}}unhide{{else}}hide{{end}}">{{if .Hidden}}Unhide{{else}}Hide{{end}}</button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>{{end}}
                         </tbody>

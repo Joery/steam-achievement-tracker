@@ -161,7 +161,7 @@ func exportCSV(w io.Writer, db Database, tz *time.Location) error {
 	}
 	ids := []string{}
 	for id, g := range db.Games {
-		if g.Tracked {
+		if g.Tracked && !g.Hidden {
 			ids = append(ids, id)
 		}
 	}

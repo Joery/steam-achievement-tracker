@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"mime"
 	"mime/multipart"
@@ -646,5 +647,68 @@ func TestSuggestionOrder(t *testing.T) {
 	hi, lo, zero, unknown := strings.Index(body, "Z Higher"), strings.Index(body, "A Lower"), strings.Index(body, "Untouched"), strings.Index(body, "Unknown Game")
 	if hi < 0 || lo <= hi || zero <= lo || unknown <= zero || !strings.Contains(body, "Achievement data unavailable") {
 		t.Fatal("Incorrect suggestion grouping/order")
+	}
+}
+
+func TestHiddenRoundtripAndRendering(t *testing.T) {
+	dir := t.TempDir()
+	a, e := newApp(context.Background(), dir, newSteamClient())
+	if e != nil {
+		t.Fatal(e)
+	}
+	a.config = &Config{Version: 1, SteamID: "76561198000000000", SteamName: "Example", APIKey: strings.Repeat("a", 32), TimeZone: "Europe/Amsterdam", PasswordHash: strings.Repeat("a", 64), PasswordSalt: strings.Repeat("b", 64)}
+	a.db.LastSync = "2026-12-14T10:50:00Z"
+	a.db.Games["101"] = Game{Name: "Hidden Test", Tracked: true, Known: true, MyTotal: 10, GameTotal: 10, EverCompleted: true, LastCompleted: "2026-12-01"}
+	a.db.Games["102"] = Game{Name: "Visible Test", Tracked: true, Known: true, MyTotal: 2, GameTotal: 2, LastAchievement: "2026-12-15T12:00:00Z", EverCompleted: true, LastCompleted: "2026-12-15T12:00:00Z"}
+	a.db.Games["103"] = Game{Name: "Z Higher", Known: true, MyTotal: 501, GameTotal: 1000}
+	a.db.Games["104"] = Game{Name: "A Lower", Known: true, MyTotal: 500, GameTotal: 1000}
+	a.db.Games["105"] = Game{Name: "Untouched", Known: true, GameTotal: 4}
+	a.db.Games["106"] = Game{Name: "Unknown Game", TotalKnown: true, GameTotal: 5}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	h := a.router()
+	req := httptest.NewRequest("POST", "/hide", strings.NewReader("csrf=csrf&id=101&action=hide"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 303 || !a.db.Games["101"].Hidden {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var db Database
+	if e = readJSON(filepath.Join(dir, "games.json"), &db); e != nil || !db.Games["101"].Hidden {
+		t.Fatal(e, db)
+	}
+	years, _ := annualStats(db, time.UTC)
+	if len(years) != 1 || years[0].Games != 1 {
+		t.Fatal(years)
+	}
+	var csv strings.Builder
+	_ = exportCSV(&csv, db, time.UTC)
+	if strings.Contains(csv.String(), "Hidden Test") {
+		t.Fatal(csv.String())
+	}
+	req = httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Hidden (1)") || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
+		t.Fatalf("render check failed %d", w.Code)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), []byte("test"), 0600)
+	req = httptest.NewRequest("POST", "/hide", strings.NewReader("csrf=csrf&id=101&action=unhide"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 303 || a.db.Games["101"].Hidden {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestV01JSONCompatible(t *testing.T) {
+	var db Database
+	if e := json.Unmarshal([]byte(`{"schema_version":1,"games":{"123":{"name":"Old","my_total":66,"game_total":66,"counts_known":true,"tracked":true,"ever_completed":true}}}`), &db); e != nil || !db.Games["123"].Complete() || db.Games["123"].Hidden {
+		t.Fatal(e, db)
 	}
 }

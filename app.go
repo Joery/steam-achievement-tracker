@@ -123,6 +123,7 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
 	mux.HandleFunc("GET /export", a.auth(a.export))
 	mux.HandleFunc("POST /diagnostics", a.auth(a.diagnostics))
+	mux.HandleFunc("POST /hide", a.auth(a.hide))
 	mux.HandleFunc("POST /import", a.auth(a.importGames))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -437,6 +438,11 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		g.Name = "App " + id
 	}
 	g.Tracked = true
+	if g.Hidden {
+		a.mu.Unlock()
+		http.Redirect(w, r, "/?message=Game+is+hidden.+Unhide+it+from+the+Hidden+tab.", 303)
+		return
+	}
 	a.db.Games[id] = g
 	e := a.saveLocked()
 	a.mu.Unlock()
@@ -464,6 +470,8 @@ type SuggestionGroup struct {
 }
 
 type Dashboard struct {
+	HiddenRows, AllRows                                  []GameRow
+	HiddenCount                                          int
 	SuggestionGroups                                     []SuggestionGroup
 	CSRF, SteamID, SteamName, Version, LastSync, Message string
 	Rows, Suggestions                                    []GameRow
@@ -514,6 +522,11 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		_, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg"))
 		row := GameRow{Game: g, ID: id, Date: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, Percentage: g.Percent(), HasIcon: e == nil}
+		if g.Hidden {
+			d.HiddenRows = append(d.HiddenRows, row)
+			d.HiddenCount++
+			continue
+		}
 		if g.Tracked {
 			if len(g.Sets) > 0 {
 				d.HasSetData = true
@@ -547,6 +560,10 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		return strings.ToLower(d.Suggestions[i].Name) < strings.ToLower(d.Suggestions[j].Name)
 	})
+	sort.Slice(d.HiddenRows, func(i, j int) bool {
+		return strings.ToLower(d.HiddenRows[i].Name) < strings.ToLower(d.HiddenRows[j].Name)
+	})
+	d.AllRows = append(append([]GameRow{}, d.Rows...), d.HiddenRows...)
 	groups := []SuggestionGroup{{Title: "In progress"}, {Title: "Not started"}, {Title: "Achievement data unavailable"}}
 	for _, row := range d.Suggestions {
 		n := 0
@@ -563,6 +580,35 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 	}
 	a.render(w, "dashboard", d)
+}
+
+func (a *App) hide(w http.ResponseWriter, r *http.Request, s Session) {
+	id := strings.TrimSpace(r.FormValue("id"))
+	if !validAppID(id) {
+		http.Error(w, "Invalid App ID", 400)
+		return
+	}
+	a.mu.Lock()
+	g, ok := a.db.Games[id]
+	if !ok || !g.Tracked {
+		a.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	g.Hidden = r.FormValue("action") != "unhide"
+	a.db.Games[id] = g
+	e := a.saveLocked()
+	a.mu.Unlock()
+	if e != nil {
+		http.Error(w, "Could not save visibility", 500)
+		return
+	}
+	if !g.Hidden {
+		a.queueIcon(id, true)
+		http.Redirect(w, r, "/?message=Game+restored", 303)
+		return
+	}
+	http.Redirect(w, r, "/?view=hidden", 303)
 }
 
 func (a *App) serveIcon(w http.ResponseWriter, r *http.Request, s Session) {

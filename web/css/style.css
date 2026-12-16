@@ -746,3 +746,9 @@ h1 {
     color: var(--sat-muted);
     margin: 12px 0 2px;
 }
+
+.row-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+}

@@ -209,6 +209,7 @@ func (a *App) runSync(c Config, only string) {
 			}
 		} else {
 			g.Tracked = g.Tracked || cur.Tracked
+			g.Hidden = cur.Hidden
 			g.EverCompleted = g.EverCompleted || cur.EverCompleted
 			if g.LastCompleted == "" {
 				g.LastCompleted = cur.LastCompleted
