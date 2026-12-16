@@ -96,7 +96,7 @@
                 <form method="post" action="/diagnostics">
                     <input type="hidden" name="csrf" value="{{.CSRF}}">
                     <label class="form-label" for="test-id">Test App ID (optional)</label>
-                    <input id="test-id" class="form-control mb-2" name="id" inputmode="numeric" pattern="[0-9]{1,10}" value="{{.TestID}}" placeholder="e.g. 2667970">
+                    <input id="test-id" class="form-control mb-2" name="id" inputmode="numeric" pattern="[0-9]{1,10}" value="{{.TestID}}" placeholder="e.g. 730">
                     <button type="submit" class="btn btn-outline-secondary w-100" id="test-connection">Test</button>
                 </form>
                 {{if .Diagnostics}}
