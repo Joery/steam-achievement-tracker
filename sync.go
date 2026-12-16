@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"time"
@@ -70,6 +73,12 @@ func (a *App) runSync(c Config, only string) {
 				g.Name = "App " + id
 			}
 			if validHex(o.Icon, 40) {
+				if g.IconHash != o.Icon {
+					g.IconAttempt = ""
+					if !a.iconPending[id] {
+						_ = os.Remove(filepath.Join(a.dir, "icons", id+".jpg"))
+					}
+				}
 				g.IconHash = o.Icon
 			}
 			g.HasStats = o.HasStats
@@ -192,6 +201,7 @@ func (a *App) runSync(c Config, only string) {
 				g.SetsStale = true
 			}
 			g.IconHash = cur.IconHash
+			g.IconAttempt = cur.IconAttempt
 			if g.GameTotal > 0 && g.Known {
 				a.syncState.WithAchievements++
 				successfulPersonal = true
@@ -213,8 +223,8 @@ func (a *App) runSync(c Config, only string) {
 			}
 		}
 		a.mu.Unlock()
-		if g.Tracked && g.IconHash != "" {
-			a.steam.icon(a.ctx, a.dir, id, g.IconHash)
+		if g.Tracked {
+			a.queueIcon(id, only != "")
 		}
 		if only == "" && !successfulPersonal && denied >= 3 {
 			finish(fmt.Sprintf("Sync paused: Personal achievements denied for %d games, %d of %d processed. Test Steam access in Settings.", denied, a.syncSnapshot().Done, len(ids)), false, true)
@@ -263,4 +273,49 @@ func (a *App) schedule() {
 			}
 		}
 	}
+}
+
+func (a *App) queueIcon(id string, force bool) {
+	if a.ctx.Err() != nil {
+		return
+	}
+	a.mu.Lock()
+	g := a.db.Games[id]
+	if a.iconPending[id] {
+		a.mu.Unlock()
+		return
+	}
+	if _, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg")); e == nil {
+		a.mu.Unlock()
+		return
+	}
+	if t, e := time.Parse(time.RFC3339, g.IconAttempt); !force && e == nil && time.Since(t) < 24*time.Hour {
+		a.mu.Unlock()
+		return
+	}
+	a.iconPending[id] = true
+	a.mu.Unlock()
+	go func() {
+		select {
+		case a.iconSlots <- struct{}{}:
+		case <-a.ctx.Done():
+			a.mu.Lock()
+			delete(a.iconPending, id)
+			a.mu.Unlock()
+			return
+		}
+		defer func() { <-a.iconSlots }()
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		a.steam.icon(ctx, a.dir, id, g.IconHash)
+		a.mu.Lock()
+		cur := a.db.Games[id]
+		cur.IconAttempt = timestamp(time.Now())
+		a.db.Games[id] = cur
+		delete(a.iconPending, id)
+		if e := a.saveLocked(); e != nil {
+			log.Print("Icon checkpoint failed: ", e)
+		}
+		a.mu.Unlock()
+	}()
 }

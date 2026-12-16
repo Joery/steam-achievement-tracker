@@ -35,6 +35,7 @@ type AchievementSet struct {
 }
 
 type Game struct {
+	IconAttempt     string           `json:"icon_attempt,omitempty"`
 	Name            string           `json:"name"`
 	MyTotal         int              `json:"my_total"`
 	GameTotal       int              `json:"game_total"`

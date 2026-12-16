@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -597,5 +598,22 @@ func TestNoAchievementsSkipsPersonalAndGlobal(t *testing.T) {
 	g, e := s.stats(context.Background(), Config{}, "123", Game{})
 	if e != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
 		t.Fatalf("%+v %v", g, e)
+	}
+}
+
+func TestArtworkQueueCachedIcon(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.db.Games["123"] = Game{Name: "Cached", Tracked: true}
+	if err = os.WriteFile(filepath.Join(a.dir, "icons", "123.jpg"), []byte("cached"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.queueIcon("123", true)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.iconPending) != 0 {
+		t.Fatal("Cached icon queued")
 	}
 }

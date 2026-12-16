@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
+	"image"
+	"image/jpeg"
+	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -385,29 +389,52 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	return old, nil
 }
 
-func (s *SteamClient) icon(ctx context.Context, dir, id, hash string) {
-	if !validAppID(id) || !validHex(hash, 40) {
-		return
+func (s *SteamClient) icon(ctx context.Context, dir, id, hash string) bool {
+	if !validAppID(id) {
+		return false
 	}
 	p := filepath.Join(dir, "icons", id+".jpg")
-	if _, e := os.Stat(p); e == nil {
-		return
+	if f, e := os.Open(p); e == nil {
+		_, _, err := image.DecodeConfig(f)
+		f.Close()
+		if err == nil {
+			return true
+		}
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg", nil)
-	if e != nil {
-		return
+	urls := []string{}
+	if validHex(hash, 40) {
+		urls = append(urls, "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg", "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg", "https://media.steampowered.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg")
 	}
-	r, e := s.client.Do(req)
-	if e != nil {
-		return
+	urls = append(urls, "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+id+"/capsule_184x69.jpg", "https://cdn.cloudflare.steamstatic.com/steam/apps/"+id+"/header.jpg")
+	for _, u := range urls {
+		if ctx.Err() != nil {
+			return false
+		}
+		req, e := http.NewRequestWithContext(ctx, "GET", u, nil)
+		if e != nil {
+			continue
+		}
+		r, e := s.client.Do(req)
+		if e != nil {
+			continue
+		}
+		b, e := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		r.Body.Close()
+		if e != nil || r.StatusCode != 200 {
+			continue
+		}
+		cfg, _, e := image.DecodeConfig(bytes.NewReader(b))
+		if e != nil || cfg.Width < 8 || cfg.Height < 8 || cfg.Width > 2048 || cfg.Height > 2048 {
+			continue
+		}
+		im, _, e := image.Decode(bytes.NewReader(b))
+		if e != nil {
+			continue
+		}
+		var out bytes.Buffer
+		if jpeg.Encode(&out, im, &jpeg.Options{Quality: 85}) == nil && atomicWrite(p, out.Bytes()) == nil {
+			return true
+		}
 	}
-	defer r.Body.Close()
-	if r.StatusCode != 200 {
-		return
-	}
-	b, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if e != nil || len(b) < 3 || b[0] != 0xff || b[1] != 0xd8 || b[2] != 0xff {
-		return
-	}
-	_ = atomicWrite(p, b)
+	return false
 }
