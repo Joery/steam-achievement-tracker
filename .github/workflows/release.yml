@@ -62,7 +62,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     concurrency:
-      group: sat-release-${{ needs.build.outputs.channel }}
+      group: sat-release-promotion
       queue: max
     steps:
       - uses: actions/checkout@v7
@@ -74,11 +74,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v4
-      - name: Update latest or beta
+      - name: Update release channels
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ${{ needs.build.outputs.image }}
           DIGEST: ${{ needs.build.outputs.digest }}
           CHANNEL: ${{ needs.build.outputs.channel }}
+          VERSION: ${{ needs.build.outputs.version }}
           RELEASE_ID: ${{ github.event.release.id }}
         run: bash .github/scripts/promote.sh
