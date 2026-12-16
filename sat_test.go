@@ -545,3 +545,57 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestPermissionPauseAndSyncSummary(t *testing.T) {
+	playerCalls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":5,"games":[{"appid":101,"name":"One","has_community_visible_stats":true},{"appid":102,"name":"Two","has_community_visible_stats":true},{"appid":103,"name":"Three","has_community_visible_stats":true},{"appid":104,"name":"Four","has_community_visible_stats":true},{"appid":105,"name":"Five","has_community_visible_stats":true}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			playerCalls.Add(1)
+			w.WriteHeader(403)
+			fmt.Fprint(w, `<p>Profile is private</p>`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a, e := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a.config = &Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32), TimeZone: "UTC"}
+	a.syncState = SyncState{Running: true}
+	a.runSync(*a.config, "")
+	st := a.syncSnapshot()
+	if st.Running || !st.Warning || st.Done != 3 || st.Total != 5 || st.PersonalUnavailable != 3 || playerCalls.Load() != 3 || st.LastSync != "" || !strings.Contains(st.Message, "paused") {
+		t.Fatalf("%+v / calls %d", st, playerCalls.Load())
+	}
+	for _, g := range a.db.Games {
+		if g.HasUnlocked() || g.Complete() {
+			t.Fatalf("Invented personal count: %+v", g)
+		}
+	}
+}
+
+func TestNoAchievementsSkipsPersonalAndGlobal(t *testing.T) {
+	calls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if !strings.Contains(r.URL.Path, "GetSchemaForGame") {
+			t.Error("Unexpected request", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"game":{}}`)
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, e := s.stats(context.Background(), Config{}, "123", Game{})
+	if e != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
+		t.Fatalf("%+v %v", g, e)
+	}
+}

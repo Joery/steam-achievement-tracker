@@ -272,6 +272,18 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	var schema schemaResponse
 	var player playerResponse
 	se := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{"key": {c.APIKey}, "appid": {id}, "l": {"english"}}, &schema)
+	if se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0 && old.GameTotal == 0 && !old.Tracked && !old.HasStats {
+		old.Known = true
+		old.GameTotal = 0
+		old.MyTotal = 0
+		old.LastAchievement = ""
+		old.Error = ""
+		old.Warning = ""
+		old.LastChecked = timestamp(time.Now())
+		old.SteamComplete = nil
+		old.SetsStale = len(old.Sets) > 0
+		return old, nil
+	}
 	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
 	all := map[string]bool{}
 	if ge == nil && global.Percentages != nil {

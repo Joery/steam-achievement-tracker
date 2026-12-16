@@ -87,7 +87,14 @@
                 document.getElementById('sync-message').textContent = status.message || 'Ready to sync';
                 document.getElementById('sync-progress').max = status.total || 1;
                 document.getElementById('sync-progress').value = status.done;
-                document.getElementById('sync-count').textContent = `${status.done} / ${status.total}`;
+                document.getElementById('sync-count').textContent = status.total ? `${status.done} / ${status.total} (${Math.floor(100 * status.done / status.total)}%)` : 'Preparing…';
+                sync.dataset.warning = String(status.warning);
+                document.getElementById('full-summary').textContent = status.individual ? status.full_summary || '' : '';
+                document.getElementById('sync-details').hidden = !status.running || status.individual;
+                document.getElementById('sync-good').textContent = `${status.with_achievements} with achievements`;
+                document.getElementById('sync-no').textContent = `${status.no_achievements} without achievements`;
+                document.getElementById('sync-unavailable').textContent = `${status.personal_unavailable} personal data unavailable`;
+                document.getElementById('sync-unknown').textContent = `${status.support_unknown} support unknown`;
                 if (wasRunning && !status.running) {
                     if (!document.querySelector('dialog[open]')) {
                         location.reload();

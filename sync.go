@@ -5,42 +5,55 @@ import (
 	"log"
 	"sort"
 	"strconv"
-	"sync"
 	"time"
 )
 
 func (a *App) startSync(id string) bool {
 	a.mu.Lock()
-	if a.config == nil || a.syncState.Running {
-		a.mu.Unlock()
+	defer a.mu.Unlock()
+	if a.config == nil {
+		return false
+	}
+	if a.syncState.Running {
 		return false
 	}
 	c := *a.config
-	a.syncState = SyncState{Running: true, Message: "Preparing Steam sync", LastSync: a.db.LastSync}
-	a.mu.Unlock()
+	msg := "Preparing Steam sync"
+	if id == "" && a.db.LastSync == "" {
+		msg = "Initial Steam sync: Discovering library"
+	} else if id != "" {
+		msg = "Syncing " + a.db.Games[id].Name
+	}
+	a.syncState = SyncState{Running: true, Message: msg, LastSync: a.db.LastSync, FullSummary: a.db.LastSummary, Initial: id == "" && a.db.LastSync == "", Individual: id != ""}
 	go a.runSync(c, id)
 	return true
 }
 
 func (a *App) runSync(c Config, only string) {
-	finish := func(msg string, complete bool) {
+	finish := func(msg string, complete bool, warning bool) {
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		a.syncState.Running = false
 		a.syncState.Message = msg
-		if complete && only == "" {
-			a.db.LastSync = timestamp(time.Now())
-			a.syncState.LastSync = a.db.LastSync
+		a.syncState.Warning = warning
+		if only == "" {
+			a.db.LastSummary = msg
+			a.syncState.FullSummary = msg
+			if complete {
+				a.db.LastSync = timestamp(time.Now())
+				a.syncState.LastSync = a.db.LastSync
+			}
 		}
 		if e := a.saveLocked(); e != nil {
 			a.syncState.Message = "Could not persist sync, check data volume"
-			log.Print("save failed: ", e)
+			a.syncState.Warning = true
+			log.Print("Save failed: ", e)
 		}
+		a.mu.Unlock()
 	}
 	if only == "" {
 		owned, e := a.steam.owned(a.ctx, c)
 		if e != nil {
-			finish("Library sync failed: "+e.Error(), false)
+			finish("Library sync failed: "+e.Error(), false, true)
 			return
 		}
 		a.mu.Lock()
@@ -82,111 +95,152 @@ func (a *App) runSync(c Config, only string) {
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool {
-		a, b := a.db.Games[ids[i]], a.db.Games[ids[j]]
-		if a.Tracked != b.Tracked {
-			return a.Tracked
+		x, y := a.db.Games[ids[i]], a.db.Games[ids[j]]
+		if x.Tracked != y.Tracked {
+			return x.Tracked
+		}
+		if x.HasStats != y.HasStats {
+			return x.HasStats
+		}
+		if x.Playtime != y.Playtime {
+			return x.Playtime > y.Playtime
 		}
 		return ids[i] < ids[j]
 	})
 	a.syncState.Total = len(ids)
-	a.syncState.Message = "Reading achievement data"
+	a.syncState.Message = "Testing personal achievement access"
 	a.mu.Unlock()
 	modern := false
 	probeID := ""
-	var probeResult Game
+	var probeGame Game
 	for _, id := range ids {
 		a.mu.Lock()
 		g := a.db.Games[id]
 		a.mu.Unlock()
-		if only == "" && g.GameTotal <= 0 && !g.HasStats {
-			continue
-		}
-		if result, err := a.steam.modernStats(a.ctx, c, id, g); err == nil {
-			modern, probeID, probeResult = true, id, result
-		}
-		break
-	}
-	jobs := make(chan string)
-	var workers sync.WaitGroup
-	for i := 0; i < 4; i++ {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for id := range jobs {
-				if a.ctx.Err() != nil {
-					return
-				}
-				a.mu.Lock()
-				old := a.db.Games[id]
-				a.mu.Unlock()
-				var g Game
-				var e error
-				if id == probeID {
-					g = probeResult
-				} else {
-					g, e = a.steam.preferredStats(a.ctx, c, id, old, modern)
-				}
-				a.mu.Lock()
-				current := a.db.Games[id]
-				if e != nil {
-					current.Error = e.Error()
-					if !current.HasTotal() && g.HasTotal() {
-						current.GameTotal = g.GameTotal
-						current.TotalKnown = true
-					}
-					if current.Name == "" || current.Name == "App "+id {
-						if g.Name != "" {
-							current.Name = g.Name
-						}
-					}
-					g = current
-					a.syncState.Errors++
-				} else {
-					g.Tracked = g.Tracked || current.Tracked
-					g.EverCompleted = g.EverCompleted || current.EverCompleted
-					if g.LastCompleted == "" {
-						g.LastCompleted = current.LastCompleted
-					}
-					if len(g.Sets) == 0 {
-						g.Sets = current.Sets
-						g.SetsStale = true
-					}
-				}
-				a.db.Games[id] = g
-				a.syncState.Done++
-				if a.syncState.Done%20 == 0 {
-					if e := a.saveLocked(); e != nil {
-						log.Print("Checkpoint failed: ", e)
-					}
-				}
-				a.mu.Unlock()
-				if g.Tracked && g.IconHash != "" {
-					a.steam.icon(a.ctx, a.dir, id, g.IconHash)
-				}
-			}
-		}()
-	}
-	for _, id := range ids {
-		select {
-		case <-a.ctx.Done():
-			close(jobs)
-			workers.Wait()
-			finish("Sync interrupted", false)
-			return
-		case jobs <- id:
+		if only != "" || g.GameTotal > 0 || g.HasStats {
+			probeID = id
+			probeGame = g
+			break
 		}
 	}
-	close(jobs)
-	workers.Wait()
-	if a.ctx.Err() != nil {
-		finish("Sync interrupted", false)
-		return
+	var probeResult Game
+	probeOK := false
+	if probeID != "" {
+		if g, e := a.steam.modernStats(a.ctx, c, probeID, probeGame); e == nil {
+			modern = true
+			probeResult = g
+			probeOK = true
+		}
 	}
 	a.mu.Lock()
-	errs := a.syncState.Errors
+	a.syncState.Message = "Reading achievement data"
+	if a.syncState.Initial {
+		a.syncState.Message = "Initial Steam sync: Reading achievements"
+	}
 	a.mu.Unlock()
-	finish(fmt.Sprintf("Sync finished: %d checked, %d unavailable", len(ids), errs), true)
+	denied := 0
+	successfulPersonal := false
+	for _, id := range ids {
+		if a.ctx.Err() != nil {
+			finish("Sync interrupted", false, true)
+			return
+		}
+		a.mu.Lock()
+		old := a.db.Games[id]
+		a.mu.Unlock()
+		var g Game
+		var e error
+		if probeOK && id == probeID {
+			g = probeResult
+		} else {
+			g, e = a.steam.preferredStats(a.ctx, c, id, old, modern)
+		}
+		a.mu.Lock()
+		cur := a.db.Games[id]
+		if e != nil {
+			cur.Error = e.Error()
+			cur.LastChecked = timestamp(time.Now())
+			if !cur.Known && g.HasTotal() {
+				cur.GameTotal = g.GameTotal
+				cur.TotalKnown = true
+			}
+			if cur.Name == "" || cur.Name == "App "+id {
+				if g.Name != "" {
+					cur.Name = g.Name
+				}
+			}
+			g = cur
+			a.syncState.Errors++
+			if g.HasTotal() && g.GameTotal > 0 {
+				a.syncState.PersonalUnavailable++
+				if forbidden(e) {
+					denied++
+				} else {
+					denied = 0
+				}
+			} else {
+				a.syncState.SupportUnknown++
+			}
+		} else {
+			g.Tracked = g.Tracked || cur.Tracked
+			g.EverCompleted = g.EverCompleted || cur.EverCompleted
+			if g.LastCompleted == "" {
+				g.LastCompleted = cur.LastCompleted
+			}
+			if len(g.Sets) == 0 && len(cur.Sets) > 0 {
+				g.Sets = cur.Sets
+				g.SetsStale = true
+			}
+			g.IconHash = cur.IconHash
+			if g.GameTotal > 0 && g.Known {
+				a.syncState.WithAchievements++
+				successfulPersonal = true
+				denied = 0
+				if g.Complete() {
+					a.syncState.Completed++
+				}
+			} else if g.Known && g.GameTotal == 0 {
+				a.syncState.NoAchievements++
+			} else {
+				a.syncState.SupportUnknown++
+			}
+		}
+		a.db.Games[id] = g
+		a.syncState.Done++
+		if a.syncState.Done%20 == 0 {
+			if e := a.saveLocked(); e != nil {
+				log.Print("Checkpoint failed: ", e)
+			}
+		}
+		a.mu.Unlock()
+		if g.Tracked && g.IconHash != "" {
+			a.steam.icon(a.ctx, a.dir, id, g.IconHash)
+		}
+		if only == "" && !successfulPersonal && denied >= 3 {
+			finish(fmt.Sprintf("Sync paused: Personal achievements denied for %d games, %d of %d processed. Test Steam access in Settings.", denied, a.syncSnapshot().Done, len(ids)), false, true)
+			return
+		}
+	}
+	st := a.syncSnapshot()
+	if only != "" {
+		a.mu.Lock()
+		g := a.db.Games[only]
+		a.mu.Unlock()
+		if st.Errors > 0 {
+			finish(g.Name+": Achievement synchronization unavailable", true, true)
+		} else {
+			finish(fmt.Sprintf("%s: %d / %d achievements", g.Name, g.MyTotal, g.GameTotal), true, false)
+		}
+		return
+	}
+	prefix := "Sync finished"
+	if st.Errors > 0 {
+		prefix += " with warnings"
+	}
+	finish(fmt.Sprintf("%s: %d games · %d with achievements · %d without achievements · %d personal data unavailable · %d support unknown", prefix, st.Done, st.WithAchievements, st.NoAchievements, st.PersonalUnavailable, st.SupportUnknown), true, st.Errors > 0)
 }
+
+func (a *App) syncSnapshot() SyncState { a.mu.Lock(); defer a.mu.Unlock(); return a.syncState }
 
 func (a *App) schedule() {
 	if a.configured() {

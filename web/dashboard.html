@@ -64,12 +64,19 @@
                     <small>Tracked but not yet at 100%</small>
                 </button>
             </div>
-            <section class="sync-strip" id="sync-strip" data-running="{{.Sync.Running}}">
+            <section class="sync-strip" id="sync-strip" data-running="{{.Sync.Running}}" data-warning="{{.Sync.Warning}}">
                 <div>
                     <span class="sync-indicator">
                     </span>
                     <strong id="sync-message">{{if .Sync.Message}}{{.Sync.Message}}{{else}}Ready to sync{{end}}</strong>
                     <small id="last-sync">{{if .LastSync}}Last full sync (UTC): {{.LastSync}}{{else}}No full sync yet{{end}}</small>
+                    <small id="full-summary">{{if .Sync.Individual}}{{.Sync.FullSummary}}{{end}}</small>
+                    <div class="sync-details" id="sync-details" {{if or (not .Sync.Running) .Sync.Individual}}hidden{{end}}>
+                        <span id="sync-good">{{.Sync.WithAchievements}} with achievements</span>
+                        <span id="sync-no">{{.Sync.NoAchievements}} without achievements</span>
+                        <span id="sync-unavailable">{{.Sync.PersonalUnavailable}} personal data unavailable</span>
+                        <span id="sync-unknown">{{.Sync.SupportUnknown}} support unknown</span>
+                    </div>
                 </div>
                 <div class="sync-progress">
                     <progress id="sync-progress" max="{{if .Sync.Total}}{{.Sync.Total}}{{else}}1{{end}}" value="{{.Sync.Done}}">

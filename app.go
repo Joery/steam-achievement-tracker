@@ -22,13 +22,21 @@ import (
 var webFS embed.FS
 
 type SyncState struct {
-	Warning  bool   `json:"warning"`
-	Running  bool   `json:"running"`
-	Done     int    `json:"done"`
-	Total    int    `json:"total"`
-	Errors   int    `json:"errors"`
-	Message  string `json:"message"`
-	LastSync string `json:"last_sync"`
+	Running             bool   `json:"running"`
+	Done                int    `json:"done"`
+	Total               int    `json:"total"`
+	Errors              int    `json:"errors"`
+	Message             string `json:"message"`
+	LastSync            string `json:"last_sync"`
+	FullSummary         string `json:"full_summary"`
+	Initial             bool   `json:"initial"`
+	Individual          bool   `json:"individual"`
+	Warning             bool   `json:"warning"`
+	WithAchievements    int    `json:"with_achievements"`
+	NoAchievements      int    `json:"no_achievements"`
+	PersonalUnavailable int    `json:"personal_unavailable"`
+	SupportUnknown      int    `json:"support_unknown"`
+	Completed           int    `json:"completed"`
 }
 
 type App struct {
@@ -76,6 +84,7 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		a.db.Games = map[string]Game{}
 	}
 	a.syncState.LastSync = a.db.LastSync
+	a.syncState.FullSummary = a.db.LastSummary
 	a.templates = template.Must(template.ParseFS(webFS, "web/*.html"))
 	return a, nil
 }
@@ -406,7 +415,10 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Error(w, "Invalid App ID", 400)
 		return
 	}
-	a.startSync(id)
+	if !a.startSync(id) {
+		http.Redirect(w, r, "/?message=Sync+already+running", 303)
+		return
+	}
 	http.Redirect(w, r, "/", 303)
 }
 

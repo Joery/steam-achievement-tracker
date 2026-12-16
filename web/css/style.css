@@ -125,6 +125,11 @@ button:focus-visible, a:focus-visible {
     flex-wrap: wrap;
 }
 
+.toolbar {
+    width: 100%;
+    justify-content: flex-end;
+}
+
 .account {
     font-size: .85rem;
     margin-right: 8px;
@@ -139,7 +144,7 @@ button:focus-visible, a:focus-visible {
 
 .intro {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: flex-end;
     gap: 15px;
     margin-bottom: 24px;
@@ -721,4 +726,17 @@ h1 {
 
 .diag-warning {
     color: var(--sat-amber);
+}
+
+.sync-strip[data-warning="true"] .sync-indicator {
+    background: var(--sat-amber);
+}
+
+.sync-details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    color: var(--sat-muted);
+    font-size: 11px;
+    margin: 4px 0 0 15px;
 }
