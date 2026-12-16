@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed web/*.html web/css/* web/js/*
+//go:embed web/*.html web/css/* web/js/* web/timezones.json
 var webFS embed.FS
 
 type SyncState struct {
@@ -109,6 +109,15 @@ func (a *App) router() http.Handler {
 		prefix := "/" + dir + "/"
 		mux.Handle("GET "+prefix, http.StripPrefix(prefix, http.FileServer(http.FS(static))))
 	}
+	mux.HandleFunc("GET /timezones.json", func(w http.ResponseWriter, r *http.Request) {
+		data, err := webFS.ReadFile("web/timezones.json")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(data)
+	})
 	mux.HandleFunc("GET /setup", a.setupPage)
 	mux.HandleFunc("POST /setup", a.setupSubmit)
 	mux.HandleFunc("GET /login", a.loginPage)
@@ -192,7 +201,7 @@ func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", 303)
 		return
 	}
-	a.render(w, "login", FormPage{Title: "Set up", CSRF: formToken(w, r), Setup: true, TimeZone: "UTC", Version: version})
+	a.render(w, "login", FormPage{Title: "Set up", CSRF: formToken(w, r), Setup: true, TimeZone: "", Version: version})
 }
 
 func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {

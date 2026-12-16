@@ -712,3 +712,21 @@ func TestV01JSONCompatible(t *testing.T) {
 		t.Fatal(e, db)
 	}
 }
+
+func TestTimeZoneAsset(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, httptest.NewRequest("GET", "/timezones.json", nil))
+	var zones []string
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &zones) != nil || len(zones) < 100 || !strings.Contains(w.Body.String(), "Europe/Amsterdam") {
+		t.Fatal("Timezone asset unavailable")
+	}
+	w = httptest.NewRecorder()
+	a.router().ServeHTTP(w, httptest.NewRequest("GET", "/setup", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-detect-zone="true"`) || !strings.Contains(w.Body.String(), `id="copy-domain"`) {
+		t.Fatal("Setup timezone or domain fields unavailable")
+	}
+}
