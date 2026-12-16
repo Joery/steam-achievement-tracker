@@ -48,6 +48,7 @@ jobs:
           tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
           build-args: |
             SAT_VERSION=${{ steps.meta.outputs.version }}
+            SAT_RELEASE_CHANNEL=${{ steps.meta.outputs.channel }}
           labels: |
             org.opencontainers.image.title=Steam Achievement Tracker
             org.opencontainers.image.description=Self-hosted Steam Achievement Tracker (SAT) written in Go and deployable with Docker.

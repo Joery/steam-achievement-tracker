@@ -22,24 +22,26 @@ import (
 var webFS embed.FS
 
 type SyncState struct {
-	Running             bool   `json:"running"`
-	Done                int    `json:"done"`
-	Total               int    `json:"total"`
-	Errors              int    `json:"errors"`
-	Message             string `json:"message"`
-	LastSync            string `json:"last_sync"`
-	FullSummary         string `json:"full_summary"`
-	Initial             bool   `json:"initial"`
-	Individual          bool   `json:"individual"`
-	Warning             bool   `json:"warning"`
-	WithAchievements    int    `json:"with_achievements"`
-	NoAchievements      int    `json:"no_achievements"`
-	PersonalUnavailable int    `json:"personal_unavailable"`
-	SupportUnknown      int    `json:"support_unknown"`
-	Completed           int    `json:"completed"`
+	Update              UpdateInfo `json:"update"`
+	Running             bool       `json:"running"`
+	Done                int        `json:"done"`
+	Total               int        `json:"total"`
+	Errors              int        `json:"errors"`
+	Message             string     `json:"message"`
+	LastSync            string     `json:"last_sync"`
+	FullSummary         string     `json:"full_summary"`
+	Initial             bool       `json:"initial"`
+	Individual          bool       `json:"individual"`
+	Warning             bool       `json:"warning"`
+	WithAchievements    int        `json:"with_achievements"`
+	NoAchievements      int        `json:"no_achievements"`
+	PersonalUnavailable int        `json:"personal_unavailable"`
+	SupportUnknown      int        `json:"support_unknown"`
+	Completed           int        `json:"completed"`
 }
 
 type App struct {
+	update        UpdateInfo
 	pending       map[string]bool
 	iconPending   map[string]bool
 	iconSlots     chan struct{}
@@ -182,6 +184,17 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.
 }
 
 func (a *App) render(w http.ResponseWriter, name string, data any) {
+	a.mu.Lock()
+	update := a.update
+	a.mu.Unlock()
+	switch page := data.(type) {
+	case FormPage:
+		page.Update = update
+		data = page
+	case Dashboard:
+		page.Update = update
+		data = page
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if e := a.templates.ExecuteTemplate(w, name, data); e != nil {
 		log.Print("Render error: ", e)
@@ -189,6 +202,7 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 }
 
 type FormPage struct {
+	Update                                                    UpdateInfo
 	Title, CSRF, Error, Profile, TimeZone, SteamName, SteamID string
 	Setup, Settings                                           bool
 	Version                                                   string
@@ -422,6 +436,7 @@ func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 		tz = time.UTC
 	}
 	state.LastSync = displayTime(state.LastSync, tz)
+	state.Update = a.update
 	a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(state)
@@ -491,6 +506,7 @@ type SuggestionGroup struct {
 }
 
 type Dashboard struct {
+	Update                                               UpdateInfo
 	HiddenRows, AllRows                                  []GameRow
 	HiddenCount                                          int
 	SuggestionGroups                                     []SuggestionGroup

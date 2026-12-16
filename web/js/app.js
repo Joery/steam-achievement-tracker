@@ -141,6 +141,22 @@
                 document.getElementById('sync-no').textContent = `${status.no_achievements} without achievements`;
                 document.getElementById('sync-unavailable').textContent = `${status.personal_unavailable} personal data unavailable`;
                 document.getElementById('sync-unknown').textContent = `${status.support_unknown} support unknown`;
+                const notice = document.getElementById('release-notice');
+                const update = status.update;
+                if (notice && update) {
+                    if (update.available) {
+                        const link = document.createElement('a');
+                        link.href = 'https://github.com/Joery/steam-achievement-tracker/releases';
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        link.textContent = `Version ${update.latest} available`;
+                        notice.replaceChildren(' · ', link);
+                    } else if (update.checked && !update.error) {
+                        notice.textContent = ' · Up to date';
+                    } else {
+                        notice.textContent = '';
+                    }
+                }
                 if (wasRunning && !status.running) {
                     if (!document.querySelector('dialog[open]')) {
                         location.reload();

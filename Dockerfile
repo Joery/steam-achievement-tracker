@@ -7,7 +7,8 @@ RUN CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go vet ./...
 ARG TARGETOS
 ARG TARGETARCH
 ARG SAT_VERSION
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w ${SAT_VERSION:+-X main.version=$SAT_VERSION}" -o /sat .
+ARG SAT_RELEASE_CHANNEL
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w ${SAT_VERSION:+-X main.version=$SAT_VERSION} ${SAT_RELEASE_CHANNEL:+-X main.releaseChannel=$SAT_RELEASE_CHANNEL}" -o /sat .
 
 FROM alpine:3.25.0
 LABEL org.opencontainers.image.source="https://github.com/Joery/steam-achievement-tracker"

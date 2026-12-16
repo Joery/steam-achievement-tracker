@@ -12,7 +12,8 @@ import (
 	_ "time/tzdata"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
+var releaseChannel string
 
 func main() {
 	dir := flag.String("data", "./data", "Persistent data directory")
@@ -26,6 +27,7 @@ func main() {
 	}
 	srv := &http.Server{Addr: *listen, Handler: a.router(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	go a.schedule()
+	go a.updateSchedule()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
