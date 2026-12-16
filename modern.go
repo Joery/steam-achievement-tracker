@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -49,6 +50,10 @@ type modernPlayer struct {
 }
 
 func (s *SteamClient) service(ctx context.Context, c Config, method string, args map[string]any, dst any) error {
+	return s.serviceRequest(ctx, c, http.MethodGet, method, args, dst)
+}
+
+func (s *SteamClient) serviceRequest(ctx context.Context, c Config, verb, method string, args map[string]any, dst any) error {
 	payload, e := json.Marshal(args)
 	if e != nil {
 		return e
@@ -56,7 +61,7 @@ func (s *SteamClient) service(ctx context.Context, c Config, method string, args
 	var raw struct {
 		Response json.RawMessage `json:"response"`
 	}
-	if e = s.get(ctx, "/IPlayerService/"+method+"/v1/", url.Values{"key": {c.APIKey}, "input_json": {string(payload)}}, &raw); e != nil {
+	if e = s.request(ctx, verb, "/IPlayerService/"+method+"/v1/", url.Values{"key": {c.APIKey}, "input_json": {string(payload)}}, &raw); e != nil {
 		return e
 	}
 	if len(raw.Response) == 0 || string(raw.Response) == "null" || string(raw.Response) == "{}" {
@@ -69,6 +74,10 @@ func (s *SteamClient) service(ctx context.Context, c Config, method string, args
 }
 
 func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old Game) (Game, error) {
+	return s.modernStatsWithProgress(ctx, c, id, old, nil)
+}
+
+func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, error) {
 	n, e := strconv.ParseUint(id, 10, 32)
 	if e != nil {
 		return old, e
@@ -78,6 +87,12 @@ func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old 
 		return old, e
 	}
 	if len(schema.Achievements) == 0 {
+		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && !old.Tracked && !old.HasStats && old.GameTotal == 0 && old.MyTotal == 0 {
+			old.Known, old.UnlockedKnown, old.TotalKnown = true, true, true
+			old.LastChecked = timestamp(time.Now())
+			old.Error, old.Warning = "", ""
+			return old, nil
+		}
 		return old, errors.New("GetGameAchievements: No positive achievement definitions")
 	}
 	defs := map[uint32]modernDefinition{}
@@ -108,6 +123,9 @@ func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old 
 		return old, errors.New("GetUserAchievements: Schema version mismatch")
 	}
 	if len(player.Achievements) == 0 {
+		if progress != nil && progress.Unlocked > 0 {
+			return old, errors.New("GetUserAchievements: Empty states contradict batch progress")
+		}
 		if old.HasUnlocked() && old.MyTotal > 0 {
 			return old, errors.New("GetUserAchievements: Empty states would erase previously recorded unlocks")
 		}
@@ -145,6 +163,9 @@ func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old 
 				latest = p.Time
 			}
 		}
+	}
+	if got == 0 && progress != nil && progress.Unlocked > 0 {
+		return old, errors.New("GetUserAchievements: Zero unlocks contradict batch progress")
 	}
 	if got == len(defs) || len(defs) < old.GameTotal {
 		var global globalResponse
@@ -281,14 +302,18 @@ func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old 
 }
 
 func (s *SteamClient) preferredStats(ctx context.Context, c Config, id string, old Game, modern bool) (Game, error) {
+	return s.preferredStatsWithProgress(ctx, c, id, old, modern, nil)
+}
+
+func (s *SteamClient) preferredStatsWithProgress(ctx context.Context, c Config, id string, old Game, modern bool, progress *AchievementProgress) (Game, error) {
 	if !modern {
 		return s.stats(ctx, c, id, old)
 	}
-	g, modernErr := s.modernStats(ctx, c, id, old)
+	g, modernErr := s.modernStatsWithProgress(ctx, c, id, old, progress)
 	if modernErr != nil {
 		detail := strings.ToLower(modernErr.Error())
 		if strings.Contains(detail, "schema") && strings.Contains(detail, "mismatch") && ctx.Err() == nil {
-			g, modernErr = s.modernStats(ctx, c, id, old)
+			g, modernErr = s.modernStatsWithProgress(ctx, c, id, old, progress)
 		}
 	}
 	if modernErr == nil {
@@ -300,7 +325,7 @@ func (s *SteamClient) preferredStats(ctx context.Context, c Config, id string, o
 	}
 	legacy, legacyErr := s.stats(ctx, c, id, old)
 	if legacyErr == nil {
-		if legacy.MyTotal == 0 && old.HasUnlocked() && old.MyTotal > 0 {
+		if legacy.MyTotal == 0 && ((progress != nil && progress.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
 			return old, fmt.Errorf("Modern: %w; Legacy: Zero would contradict known unlocks", modernErr)
 		}
 		return legacy, nil

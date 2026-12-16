@@ -966,10 +966,13 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 		name   string
 		player string
 		old    Game
+		hint   *AchievementProgress
 		ok     bool
 	}{
 		{name: "omitted repeated field", player: `{"response":{"schema_hash":20,"schema_version":1}}`, ok: true},
 		{name: "empty repeated field", player: `{"response":{"schema_hash":20,"achievements":[]}}`, ok: true},
+		{name: "zero hint", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 0, Total: 2}, ok: true},
+		{name: "positive hint protects unlocks", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 1, Total: 2}},
 		{name: "historical count protected", player: `{"response":{"schema_hash":20}}`, old: Game{Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2025-01-01"}},
 		{name: "empty object rejected", player: `{"response":{}}`},
 		{name: "missing hash rejected", player: `{"response":{"schema_version":1}}`},
@@ -999,7 +1002,7 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 			}))
 			defer server.Close()
 			s := &SteamClient{base: server.URL, client: server.Client()}
-			g, err := s.preferredStats(context.Background(), Config{}, "123", tt.old, true)
+			g, err := s.preferredStatsWithProgress(context.Background(), Config{}, "123", tt.old, true, tt.hint)
 			if tt.ok {
 				if err != nil || !g.Known || g.MyTotal != 0 || g.GameTotal != 2 || g.Tracked || g.Complete() || legacyCalls.Load() != 0 {
 					t.Fatalf("Expected confirmed 0/2 without legacy call: %+v, %v", g, err)
@@ -1008,5 +1011,47 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 				t.Fatalf("Expected both errors and preserved counts: %+v, %v", g, err)
 			}
 		})
+	}
+}
+
+func TestBatchProgressValidation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/IPlayerService/GetAchievementsProgress/v1/" {
+			t.Error("Unexpected endpoint", r.URL.Path)
+		}
+		var input struct {
+			SteamID string   `json:"steamid"`
+			AppIDs  []uint32 `json:"appids"`
+		}
+		if err := json.Unmarshal([]byte(r.URL.Query().Get("input_json")), &input); err != nil || input.SteamID != "76561198000000000" || len(input.AppIDs) != 4 {
+			t.Errorf("Unexpected batch input: %+v, %v", input, err)
+		}
+		fmt.Fprint(w, `{"response":{"achievement_progress":[{"appid":101,"total":64},{"appid":102,"unlocked":2,"total":10},{"appid":103,"unlocked":5,"total":2},{"appid":999,"total":1}]}}`)
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	out, err := s.achievementProgress(context.Background(), Config{SteamID: "76561198000000000"}, []string{"101", "102", "103", "104"})
+	if err != nil || len(out) != 2 || out["101"] != (AchievementProgress{0, 64}) || out["102"] != (AchievementProgress{2, 10}) {
+		t.Fatalf("Unexpected hints: %+v, %v", out, err)
+	}
+	if _, ok := out["104"]; ok {
+		t.Fatal("Missing result interpreted as zero")
+	}
+}
+
+func TestVerifiedEmptySchemaWithBatchHint(t *testing.T) {
+	calls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/IPlayerService/GetGameAchievements/v1/" {
+			t.Errorf("Unnecessary request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"response":{"schema_hash":0,"achievements":[]}}`)
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, err := s.preferredStatsWithProgress(context.Background(), Config{}, "123", Game{}, true, &AchievementProgress{Total: 0})
+	if err != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
+		t.Fatalf("Expected confirmed empty schema: %+v, %v, calls=%d", g, err, calls.Load())
 	}
 }

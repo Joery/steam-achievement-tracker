@@ -110,6 +110,10 @@ func safeDetail(raw, key string) string {
 }
 
 func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst any) error {
+	return s.request(ctx, http.MethodGet, path, q, dst)
+}
+
+func (s *SteamClient) request(ctx context.Context, method, path string, q url.Values, dst any) error {
 	var last error
 	q.Set("format", "json")
 	q.Set("cachebuster", strconv.FormatInt(time.Now().UnixNano(), 10))
@@ -117,9 +121,19 @@ func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst an
 		if e := s.pace(ctx); e != nil {
 			return e
 		}
-		req, e := http.NewRequestWithContext(ctx, "GET", s.base+path+"?"+q.Encode(), nil)
+		endpoint := s.base + path
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader(q.Encode())
+		} else {
+			endpoint += "?" + q.Encode()
+		}
+		req, e := http.NewRequestWithContext(ctx, method, endpoint, body)
 		if e != nil {
 			return errors.New("Could not create Steam request")
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", "SteamAchievementTracker/"+version)
