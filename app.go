@@ -278,10 +278,8 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	if sample.AppID > 0 {
 		id := fmt.Sprint(sample.AppID)
 		old := Game{HasStats: true, Tracked: true}
-		if _, me := a.steam.modernStats(ctx, c, id, old); me != nil {
-			if _, le := a.steam.stats(ctx, c, id, old); le != nil {
-				setupWarning = "Steam personal achievement test failed: " + le.Error()
-			}
+		if _, e := a.steam.preferredStats(ctx, c, id, old, true); e != nil {
+			setupWarning = "Steam personal achievement test failed: " + e.Error()
 		}
 	}
 	setPassword(&c, pw)

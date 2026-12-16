@@ -134,30 +134,7 @@ func (a *App) runSync(c Config, only string) {
 		return ids[i] < ids[j]
 	})
 	a.syncState.Total = len(ids)
-	a.syncState.Message = "Testing personal achievement access"
 	a.mu.Unlock()
-	modern := false
-	probeID := ""
-	var probeGame Game
-	for _, id := range ids {
-		a.mu.Lock()
-		g := a.db.Games[id]
-		a.mu.Unlock()
-		if only != "" || g.GameTotal > 0 || g.HasStats {
-			probeID = id
-			probeGame = g
-			break
-		}
-	}
-	var probeResult Game
-	probeOK := false
-	if probeID != "" {
-		if g, e := a.steam.modernStats(a.ctx, c, probeID, probeGame); e == nil {
-			modern = true
-			probeResult = g
-			probeOK = true
-		}
-	}
 	a.mu.Lock()
 	a.syncState.Message = "Reading achievement data"
 	if a.syncState.Initial {
@@ -174,19 +151,13 @@ func (a *App) runSync(c Config, only string) {
 		a.mu.Lock()
 		old := a.db.Games[id]
 		a.mu.Unlock()
-		var g Game
-		var e error
-		if probeOK && id == probeID {
-			g = probeResult
-		} else {
-			g, e = a.steam.preferredStats(a.ctx, c, id, old, modern)
-		}
+		g, e := a.steam.preferredStats(a.ctx, c, id, old, true)
 		a.mu.Lock()
 		cur := a.db.Games[id]
 		if e != nil {
 			cur.Error = e.Error()
 			cur.LastChecked = timestamp(time.Now())
-			if !cur.Known && g.HasTotal() {
+			if !cur.Known && g.HasTotal() && (!cur.HasTotal() || g.GameTotal > cur.GameTotal) {
 				cur.GameTotal = g.GameTotal
 				cur.TotalKnown = true
 			}

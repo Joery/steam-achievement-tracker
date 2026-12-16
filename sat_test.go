@@ -914,3 +914,49 @@ func TestDataDirectoryPermissions(t *testing.T) {
 		t.Fatal("Missing permission error", err)
 	}
 }
+
+func TestPrimaryProviderPerGame(t *testing.T) {
+	var userCalls, legacyCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			AppID uint32 `json:"appid"`
+		}
+		_ = json.Unmarshal([]byte(r.URL.Query().Get("input_json")), &input)
+		switch r.URL.Path {
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":2,"games":[{"appid":101,"name":"First","has_community_visible_stats":true},{"appid":102,"name":"Second","has_community_visible_stats":true}]}}`)
+		case "/IPlayerService/GetGameAchievements/v1/":
+			if input.AppID == 101 {
+				w.WriteHeader(404)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			if userCalls.Add(1) == 1 {
+				fmt.Fprint(w, `{"response":{"schema_hash":21,"achievements":[]}}`)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			legacyCalls.Add(1)
+			w.WriteHeader(403)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
+	a.runSync(*a.config, "")
+	first, second := a.db.Games["101"], a.db.Games["102"]
+	if first.Known || !strings.Contains(first.Error, "Modern:") || !strings.Contains(first.Error, "Legacy:") || !second.Known || second.MyTotal != 1 || second.GameTotal != 2 || userCalls.Load() != 2 || legacyCalls.Load() != 1 {
+		t.Fatalf("Primary provider: %+v %+v, calls %d/%d", first, second, userCalls.Load(), legacyCalls.Load())
+	}
+}

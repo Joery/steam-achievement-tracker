@@ -75,8 +75,21 @@ func (e *steamError) Error() string {
 }
 
 func forbidden(e error) bool {
-	var se *steamError
-	return errors.As(e, &se) && (se.Code == 403 || se.Code == 401)
+	if e == nil {
+		return false
+	}
+	if se, ok := e.(*steamError); ok {
+		return se.Code == 403 || se.Code == 401
+	}
+	if joined, ok := e.(interface{ Unwrap() []error }); ok {
+		for _, child := range joined.Unwrap() {
+			if forbidden(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return forbidden(errors.Unwrap(e))
 }
 
 var htmlTags = regexp.MustCompile(`<[^>]*>`)

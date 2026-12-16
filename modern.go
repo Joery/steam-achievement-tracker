@@ -274,13 +274,26 @@ func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old 
 }
 
 func (s *SteamClient) preferredStats(ctx context.Context, c Config, id string, old Game, modern bool) (Game, error) {
-	if modern {
-		if g, e := s.modernStats(ctx, c, id, old); e == nil {
-			return g, nil
-		} else if g.HasTotal() && !old.HasTotal() {
-			old.GameTotal = g.GameTotal
-			old.TotalKnown = true
+	if !modern {
+		return s.stats(ctx, c, id, old)
+	}
+	g, modernErr := s.modernStats(ctx, c, id, old)
+	if modernErr != nil {
+		detail := strings.ToLower(modernErr.Error())
+		if strings.Contains(detail, "schema") && strings.Contains(detail, "mismatch") && ctx.Err() == nil {
+			g, modernErr = s.modernStats(ctx, c, id, old)
 		}
 	}
-	return s.stats(ctx, c, id, old)
+	if modernErr == nil {
+		return g, nil
+	}
+	if g.HasTotal() && (!old.HasTotal() || g.GameTotal > old.GameTotal) {
+		old.GameTotal = g.GameTotal
+		old.TotalKnown = true
+	}
+	legacy, legacyErr := s.stats(ctx, c, id, old)
+	if legacyErr == nil {
+		return legacy, nil
+	}
+	return legacy, fmt.Errorf("Modern: %w; Legacy: %w", modernErr, legacyErr)
 }
