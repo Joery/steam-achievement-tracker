@@ -7,8 +7,7 @@
         <title>{{.Title}} | Steam Achievement Tracker</title>
         <link rel="stylesheet" href="/css/bootstrap.min.css">
         <link rel="stylesheet" href="/css/style.css">
-        <script defer src="/js/app.js">
-        </script>
+        <script defer src="/js/app.js"></script>
     </head>
     <body class="auth-body">
         <main class="auth-card">
@@ -22,9 +21,11 @@
                 <h1 class="mb-0">{{.Title}}</h1>
             </div>
             {{else}}
-            <h1>{{.Title}}</h1>{{end}}
+            <h1>{{.Title}}</h1>
+            {{end}}
             {{if .Error}}
-            <div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
+            <div class="alert alert-danger" role="alert">{{.Error}}</div>
+            {{end}}
             {{if .Setup}}
             <p class="muted">Connect your Steam account. All data stays locally.</p>
             <form method="post" action="/setup">
@@ -117,7 +118,8 @@
                     <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required autofocus>
                 </div>
                 <button type="submit" class="btn btn-primary w-100">Sign in</button>
-            </form>{{end}}
+            </form>
+            {{end}}
             <datalist id="timezones"></datalist>
             {{template "footer" .}}
         </main>
