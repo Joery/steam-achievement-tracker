@@ -60,10 +60,7 @@ type App struct {
 }
 
 func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
-	if e := os.MkdirAll(filepath.Join(dir, "icons"), 0700); e != nil {
-		return nil, e
-	}
-	if e := os.Chmod(dir, 0700); e != nil {
+	if e := prepareDataDir(dir); e != nil {
 		return nil, e
 	}
 	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3)}

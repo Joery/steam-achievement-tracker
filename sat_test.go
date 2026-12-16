@@ -894,3 +894,23 @@ func TestDisabledReleaseCheck(t *testing.T) {
 		t.Fatal(u)
 	}
 }
+
+func TestDataDirectoryPermissions(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := prepareDataDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "icons")); err != nil || !info.IsDir() {
+		t.Fatal("Icons directory not created", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatal("Permission probe left files behind", entries, err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "file"), []byte("Not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = prepareDataDir(filepath.Join(dir, "file")); err == nil || !strings.Contains(err.Error(), "UID") || !strings.Contains(err.Error(), "Bind mount") {
+		t.Fatal("Missing actionable permission error", err)
+	}
+}

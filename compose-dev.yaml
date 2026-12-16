@@ -4,6 +4,7 @@ services:
     cap_drop:
       - ALL
     container_name: steam-achievement-tracker
+    user: "${PUID:-10001}:${PGID:-10001}"
     image: steam-achievement-tracker:latest
     ports:
       - "8080:8080"

@@ -287,3 +287,38 @@ func displayTime(value string, tz *time.Location) string {
 	}
 	return ""
 }
+
+func prepareDataDir(dir string) error {
+	permissionError := func(path string, err error) error {
+		return fmt.Errorf("Data directory %s is not writable by the container user (UID %d, GID %d)", path, os.Geteuid(), os.Getegid(), err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return permissionError(dir, err)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		info, statErr := os.Stat(dir)
+		if statErr != nil || info.Mode().Perm()&0077 != 0 {
+			return permissionError(dir, err)
+		}
+	}
+	icons := filepath.Join(dir, "icons")
+	if err := os.MkdirAll(icons, 0700); err != nil {
+		return permissionError(icons, err)
+	}
+	for _, path := range []string{dir, icons} {
+		f, err := os.CreateTemp(path, ".sat-permission-*")
+		if err != nil {
+			return permissionError(path, err)
+		}
+		name := f.Name()
+		closeErr := f.Close()
+		removeErr := os.Remove(name)
+		if closeErr != nil {
+			return permissionError(path, closeErr)
+		}
+		if removeErr != nil {
+			return permissionError(path, removeErr)
+		}
+	}
+	return nil
+}
