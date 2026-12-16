@@ -290,7 +290,7 @@ func displayTime(value string, tz *time.Location) string {
 
 func prepareDataDir(dir string) error {
 	permissionError := func(path string, err error) error {
-		return fmt.Errorf("Data directory %s is not writable by the container user (UID %d, GID %d)", path, os.Geteuid(), os.Getegid(), err)
+		return fmt.Errorf("Data directory %s is not writable by the container user (UID %d, GID %d): %w", path, os.Geteuid(), os.Getegid(), err)
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return permissionError(dir, err)

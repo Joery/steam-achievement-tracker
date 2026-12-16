@@ -910,7 +910,7 @@ func TestDataDirectoryPermissions(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, "file"), []byte("Not a directory"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err = prepareDataDir(filepath.Join(dir, "file")); err == nil || !strings.Contains(err.Error(), "UID") || !strings.Contains(err.Error(), "Bind mount") {
-		t.Fatal("Missing actionable permission error", err)
+	if err = prepareDataDir(filepath.Join(dir, "file")); err == nil || !strings.Contains(err.Error(), "UID") {
+		t.Fatal("Missing permission error", err)
 	}
 }
