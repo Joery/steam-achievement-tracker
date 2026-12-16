@@ -960,3 +960,53 @@ func TestPrimaryProviderPerGame(t *testing.T) {
 		t.Fatalf("Primary provider: %+v %+v, calls %d/%d", first, second, userCalls.Load(), legacyCalls.Load())
 	}
 }
+
+func TestModernZeroUnlocksAndSafety(t *testing.T) {
+	tests := []struct {
+		name   string
+		player string
+		old    Game
+		ok     bool
+	}{
+		{name: "omitted repeated field", player: `{"response":{"schema_hash":20,"schema_version":1}}`, ok: true},
+		{name: "empty repeated field", player: `{"response":{"schema_hash":20,"achievements":[]}}`, ok: true},
+		{name: "historical count protected", player: `{"response":{"schema_hash":20}}`, old: Game{Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2025-01-01"}},
+		{name: "empty object rejected", player: `{"response":{}}`},
+		{name: "missing hash rejected", player: `{"response":{"schema_version":1}}`},
+		{name: "mismatch rejected", player: `{"response":{"schema_hash":21}}`},
+		{name: "completed group contradiction", player: `{"response":{"schema_hash":20,"groups":[{"groupid":0,"is_completed":true}]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			legacyCalls := atomic.Int32{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/IPlayerService/GetGameAchievements/v1/":
+					fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+				case "/IPlayerService/GetUserAchievements/v1/":
+					fmt.Fprint(w, tt.player)
+				case "/ISteamUserStats/GetSchemaForGame/v2/":
+					fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+				case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+					fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`)
+				case "/ISteamUserStats/GetPlayerAchievements/v1/":
+					legacyCalls.Add(1)
+					w.WriteHeader(403)
+					fmt.Fprint(w, `{"playerstats":{"Error":"Profile is not public","success":false}}`)
+				default:
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			s := &SteamClient{base: server.URL, client: server.Client()}
+			g, err := s.preferredStats(context.Background(), Config{}, "123", tt.old, true)
+			if tt.ok {
+				if err != nil || !g.Known || g.MyTotal != 0 || g.GameTotal != 2 || g.Tracked || g.Complete() || legacyCalls.Load() != 0 {
+					t.Fatalf("Expected confirmed 0/2 without legacy call: %+v, %v", g, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "Modern:") || !strings.Contains(err.Error(), "Legacy:") || !forbidden(err) || g.MyTotal != tt.old.MyTotal {
+				t.Fatalf("Expected both errors and preserved counts: %+v, %v", g, err)
+			}
+		})
+	}
+}

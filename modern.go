@@ -107,8 +107,15 @@ func (s *SteamClient) modernStats(ctx context.Context, c Config, id string, old 
 	if schema.Version != nil && player.Version != nil && *schema.Version != *player.Version {
 		return old, errors.New("GetUserAchievements: Schema version mismatch")
 	}
-	if player.Achievements == nil {
-		return old, errors.New("GetUserAchievements: Achievement states missing")
+	if len(player.Achievements) == 0 {
+		if old.HasUnlocked() && old.MyTotal > 0 {
+			return old, errors.New("GetUserAchievements: Empty states would erase previously recorded unlocks")
+		}
+		for _, group := range player.Groups {
+			if (group.Complete != nil && *group.Complete) || group.Time > 0 {
+				return old, errors.New("GetUserAchievements: Empty states contradict completed groups")
+			}
+		}
 	}
 	groupCount := map[uint32]int{}
 	groupGot := map[uint32]int{}
@@ -293,6 +300,9 @@ func (s *SteamClient) preferredStats(ctx context.Context, c Config, id string, o
 	}
 	legacy, legacyErr := s.stats(ctx, c, id, old)
 	if legacyErr == nil {
+		if legacy.MyTotal == 0 && old.HasUnlocked() && old.MyTotal > 0 {
+			return old, fmt.Errorf("Modern: %w; Legacy: Zero would contradict known unlocks", modernErr)
+		}
 		return legacy, nil
 	}
 	return legacy, fmt.Errorf("Modern: %w; Legacy: %w", modernErr, legacyErr)
