@@ -692,7 +692,7 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Hidden (1)") || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
+	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "01/01/2026 00:00:00") || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, "Hidden (1)") || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
 		t.Fatalf("render check failed %d", w.Code)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), []byte("test"), 0600)
@@ -728,5 +728,15 @@ func TestTimeZoneAsset(t *testing.T) {
 	a.router().ServeHTTP(w, httptest.NewRequest("GET", "/setup", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-detect-zone="true"`) || !strings.Contains(w.Body.String(), `id="copy-domain"`) {
 		t.Fatal("Setup timezone or domain fields unavailable")
+	}
+}
+
+func TestLocalizedDates(t *testing.T) {
+	tz, err := time.LoadLocation("Europe/Amsterdam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if displayDate("2025-12-31T23:00:00Z", tz) != "01/01/2026" || displayTime("2025-12-31T23:00:00Z", tz) != "01/01/2026 00:00:00" || formatDate("2025-12-31T23:00:00Z", tz) != "2026-01-01" || displayDate("2026-01-01", tz) != "01/01/2026" {
+		t.Fatal("Incorrect localized date")
 	}
 }

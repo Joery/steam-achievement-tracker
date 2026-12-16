@@ -273,3 +273,17 @@ func annualStats(db Database, tz *time.Location) ([]YearStat, int) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Year > out[j].Year })
 	return out, unknown
 }
+
+func displayDate(value string, tz *time.Location) string {
+	if t, e := time.Parse("2006-01-02", formatDate(value, tz)); e == nil {
+		return t.Format("02/01/2006")
+	}
+	return "—"
+}
+
+func displayTime(value string, tz *time.Location) string {
+	if t, e := time.Parse(time.RFC3339, value); e == nil {
+		return t.In(tz).Format("02/01/2006 15:04:05")
+	}
+	return ""
+}

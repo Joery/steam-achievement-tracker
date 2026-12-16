@@ -67,7 +67,7 @@
                 <div>
                     <span class="sync-indicator"></span>
                     <strong id="sync-message">{{if .Sync.Message}}{{.Sync.Message}}{{else}}Ready to sync{{end}}</strong>
-                    <small id="last-sync">{{if .LastSync}}Last full sync (UTC): {{.LastSync}}{{else}}No full sync yet{{end}}</small>
+                    <small id="last-sync">{{if .LastSync}}Last full sync: {{.LastSync}}{{else}}No full sync yet{{end}}</small>
                     <small id="full-summary">{{if .Sync.Individual}}{{.Sync.FullSummary}}{{end}}</small>
                     <div class="sync-details" id="sync-details" {{if or (not .Sync.Running) .Sync.Individual}}hidden{{end}}>
                         <span id="sync-good">{{.Sync.WithAchievements}} with achievements</span>
@@ -124,7 +124,7 @@
                         </thead>
                         <tbody>
                             {{range .AllRows}}
-                            <tr {{if .Hidden}}hidden{{end}} data-hidden="{{.Hidden}}" data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.Date}}">
+                            <tr {{if .Hidden}}hidden{{end}} data-hidden="{{.Hidden}}" data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.SortDate}}">
                                 <td>
                                     <div class="game-cell">
                                         {{if .HasIcon}}
@@ -142,8 +142,8 @@
                                             {{if gt (len .Sets) 1}}
                                             <details class="sets">
                                                 <summary>{{len .Sets}} achievement sets{{if .SetsStale}} (last known){{end}}</summary>
-                                                {{range .Sets}}
-                                                <div>{{.Name}}: {{.Unlocked}}/{{.Total}}{{if .LastCompleted}} · {{.LastCompleted}}{{end}}</div>
+                                                {{range .SetRows}}
+                                                <div>{{.Name}}: {{.Unlocked}}/{{.Total}}{{if ne .Date "—"}} · {{.Date}}{{end}}</div>
                                                 {{end}}
                                             </details>
                                             {{end}}

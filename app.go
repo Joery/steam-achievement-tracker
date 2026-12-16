@@ -417,6 +417,11 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
 	state := a.syncState
+	tz, err := time.LoadLocation(a.config.TimeZone)
+	if err != nil {
+		tz = time.UTC
+	}
+	state.LastSync = displayTime(state.LastSync, tz)
 	a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(state)
@@ -466,8 +471,15 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 	http.Redirect(w, r, "/", 303)
 }
 
+type SetRow struct {
+	AchievementSet
+	Date string
+}
+
 type GameRow struct {
 	Game
+	SortDate                                        string
+	SetRows                                         []SetRow
 	ID, Date, StatusLabel, StatusClass, SteamStatus string
 	Percentage                                      int
 	HasIcon                                         bool
@@ -504,7 +516,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	if e != nil {
 		tz = time.UTC
 	}
-	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: db.LastSync, Sync: state, Message: r.URL.Query().Get("message")}
+	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: displayTime(db.LastSync, tz), Sync: state, Message: r.URL.Query().Get("message")}
 	d.Years, d.Undated = annualStats(db, tz)
 	for _, y := range d.Years {
 		d.YearGames += y.Games
@@ -530,7 +542,10 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 			}
 		}
 		_, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg"))
-		row := GameRow{Game: g, ID: id, Date: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, Percentage: g.Percent(), HasIcon: e == nil}
+		row := GameRow{Game: g, ID: id, Date: displayDate(g.LastAchievement, tz), SortDate: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, Percentage: g.Percent(), HasIcon: e == nil}
+		for _, set := range g.Sets {
+			row.SetRows = append(row.SetRows, SetRow{set, displayDate(set.LastCompleted, tz)})
+		}
 		if g.Hidden {
 			d.HiddenRows = append(d.HiddenRows, row)
 			d.HiddenCount++

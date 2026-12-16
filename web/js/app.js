@@ -134,6 +134,7 @@
                 document.getElementById('sync-progress').value = status.done;
                 document.getElementById('sync-count').textContent = status.total ? `${status.done} / ${status.total} (${Math.floor(100 * status.done / status.total)}%)` : 'Preparing…';
                 sync.dataset.warning = String(status.warning);
+                document.getElementById('last-sync').textContent = status.last_sync ? `Last full sync: ${status.last_sync}` : 'No full sync yet';
                 document.getElementById('full-summary').textContent = status.individual ? status.full_summary || '' : '';
                 document.getElementById('sync-details').hidden = !status.running || status.individual;
                 document.getElementById('sync-good').textContent = `${status.with_achievements} with achievements`;
