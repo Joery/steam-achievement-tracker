@@ -458,7 +458,13 @@ type GameRow struct {
 	HasIcon                                         bool
 }
 
+type SuggestionGroup struct {
+	Title string
+	Rows  []GameRow
+}
+
 type Dashboard struct {
+	SuggestionGroups                                     []SuggestionGroup
 	CSRF, SteamID, SteamName, Version, LastSync, Message string
 	Rows, Suggestions                                    []GameRow
 	Years                                                []YearStat
@@ -529,11 +535,33 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	sort.Slice(d.Rows, func(i, j int) bool { return strings.ToLower(d.Rows[i].Name) < strings.ToLower(d.Rows[j].Name) })
 	sort.Slice(d.Suggestions, func(i, j int) bool {
-		if d.Suggestions[i].Percentage != d.Suggestions[j].Percentage {
-			return d.Suggestions[i].Percentage > d.Suggestions[j].Percentage
+		x, y := d.Suggestions[i], d.Suggestions[j]
+		if x.Known != y.Known {
+			return x.Known
+		}
+		if x.Known && y.Known {
+			a, b := int64(x.MyTotal)*int64(y.GameTotal), int64(y.MyTotal)*int64(x.GameTotal)
+			if a != b {
+				return a > b
+			}
 		}
 		return strings.ToLower(d.Suggestions[i].Name) < strings.ToLower(d.Suggestions[j].Name)
 	})
+	groups := []SuggestionGroup{{Title: "In progress"}, {Title: "Not started"}, {Title: "Achievement data unavailable"}}
+	for _, row := range d.Suggestions {
+		n := 0
+		if !row.Known {
+			n = 2
+		} else if row.MyTotal == 0 {
+			n = 1
+		}
+		groups[n].Rows = append(groups[n].Rows, row)
+	}
+	for _, g := range groups {
+		if len(g.Rows) > 0 {
+			d.SuggestionGroups = append(d.SuggestionGroups, g)
+		}
+	}
 	a.render(w, "dashboard", d)
 }
 

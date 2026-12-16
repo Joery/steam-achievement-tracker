@@ -257,18 +257,23 @@
             <p class="muted">Suggested games from your library, based on completion percentage.</p>
             <input class="form-control mb-3" type="search" id="suggestion-search" placeholder="Search library..." aria-label="Search available games">
             <div class="suggestions">
-                {{range .Suggestions}}
-                <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
-                    <div>
-                        <strong>{{.Name}}</strong>
-                        <small>{{.ID}} · {{if .HasUnlocked}}{{.MyTotal}}{{else}}?{{end}}/{{.GameTotal}}{{if .Known}} · {{.Percentage}}%{{end}}</small>
+                {{range .SuggestionGroups}}
+                <section class="suggestion-group">
+                    <h3>{{.Title}}</h3>
+                    {{range .Rows}}
+                    <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
+                        <div>
+                            <strong>{{.Name}}</strong>
+                            <small>{{.ID}} · {{if .HasUnlocked}}{{.MyTotal}}{{else}}?{{end}}/{{.GameTotal}}{{if .Known}} · {{.Percentage}}%{{end}}</small>
+                        </div>
+                        <form method="post" action="/track">
+                            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                            <input type="hidden" name="id" value="{{.ID}}">
+                            <button type="submit" class="btn btn-outline-primary btn-sm">Add</button>
+                        </form>
                     </div>
-                    <form method="post" action="/track">
-                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                        <input type="hidden" name="id" value="{{.ID}}">
-                        <button type="submit" class="btn btn-outline-primary btn-sm">Add</button>
-                    </form>
-                </div>
+                    {{end}}
+                </section>
                 {{else}}
                 <p class="muted">No suggestions yet. Run a full library sync.</p>
                 {{end}}

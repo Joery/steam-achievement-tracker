@@ -629,3 +629,22 @@ func TestQueueIndividualSync(t *testing.T) {
 		t.Fatal("Individual queue not deduplicated")
 	}
 }
+
+func TestSuggestionOrder(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
+	a.db.Games["101"] = Game{Name: "Z Higher", Known: true, MyTotal: 501, GameTotal: 1000}
+	a.db.Games["102"] = Game{Name: "A Lower", Known: true, MyTotal: 500, GameTotal: 1000}
+	a.db.Games["103"] = Game{Name: "Untouched", Known: true, GameTotal: 4}
+	a.db.Games["104"] = Game{Name: "Unknown Game", TotalKnown: true, GameTotal: 5}
+	w := httptest.NewRecorder()
+	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
+	body := w.Body.String()
+	hi, lo, zero, unknown := strings.Index(body, "Z Higher"), strings.Index(body, "A Lower"), strings.Index(body, "Untouched"), strings.Index(body, "Unknown Game")
+	if hi < 0 || lo <= hi || zero <= lo || unknown <= zero || !strings.Contains(body, "Achievement data unavailable") {
+		t.Fatal("Incorrect suggestion grouping/order")
+	}
+}

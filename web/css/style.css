@@ -740,3 +740,9 @@ h1 {
     font-size: 11px;
     margin: 4px 0 0 15px;
 }
+
+.suggestion-group h3 {
+    font-size: 13px;
+    color: var(--sat-muted);
+    margin: 12px 0 2px;
+}
