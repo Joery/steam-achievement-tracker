@@ -145,6 +145,7 @@
                 document.getElementById('full-summary').textContent = status.individual ? status.full_summary || '' : '';
                 document.getElementById('sync-details').hidden = !status.running || status.individual;
                 document.getElementById('sync-good').textContent = `${status.with_achievements} with achievements`;
+                document.getElementById('sync-zero').textContent = `${status.zero_unlocks} not started`;
                 document.getElementById('sync-no').textContent = `${status.no_achievements} without achievements`;
                 document.getElementById('sync-unavailable').textContent = `${status.personal_unavailable} personal data unavailable`;
                 document.getElementById('sync-unknown').textContent = `${status.support_unknown} support unknown`;

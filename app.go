@@ -38,6 +38,7 @@ type SyncState struct {
 	PersonalUnavailable int        `json:"personal_unavailable"`
 	SupportUnknown      int        `json:"support_unknown"`
 	Completed           int        `json:"completed"`
+	ZeroUnlocks         int        `json:"zero_unlocks"`
 }
 
 type App struct {

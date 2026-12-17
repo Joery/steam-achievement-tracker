@@ -103,7 +103,7 @@
                 <div class="diagnostics mt-3" aria-live="polite">
                     {{range .Diagnostics}}
                     <div class="diag-result">
-                        <strong>{{.Name}} <span class="{{if .OK}}diag-ok{{else}}diag-warning{{end}}">{{if .OK}}OK{{else}}Unavailable{{end}}</span></strong>
+                        <strong>{{.Name}} <span class="{{if .OK}}diag-ok{{else if .Optional}}muted{{else}}diag-warning{{end}}">{{if .OK}}OK{{else if .Optional}}Optional{{else}}Unavailable{{end}}</span></strong>
                         <div class="form-text">{{.Result}}</div>
                     </div>
                     {{end}}

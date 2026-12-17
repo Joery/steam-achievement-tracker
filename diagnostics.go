@@ -11,11 +11,12 @@ import (
 type Diagnostic struct {
 	Name, Result string
 	OK           bool
+	Optional     bool
 }
 
 func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
 	out := []Diagnostic{}
-	add := func(name, result string, ok bool) { out = append(out, Diagnostic{name, result, ok}) }
+	add := func(name, result string, ok bool) { out = append(out, Diagnostic{Name: name, Result: result, OK: ok}) }
 	_, name, e := a.steam.resolve(ctx, c.APIKey, c.SteamID)
 	if e != nil {
 		add("Account", e.Error(), false)
@@ -41,39 +42,75 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
 		add("Personal achievements", "Enter an App ID with achievements", false)
 		return out
 	}
-	old := Game{HasStats: true, Tracked: true}
-	modern, me := a.steam.modernStats(ctx, c, id, old)
+	a.mu.Lock()
+	old, exists := a.db.Games[id]
+	a.mu.Unlock()
+	if exists && old.Discovery != "" {
+		add("Discovery source", old.Discovery, true)
+	} else if !exists {
+		add("Discovery source", "Direct App ID", true)
+	} else {
+		add("Discovery source", "Existing local record (source unknown)", true)
+	}
+	old.HasStats = true
+	old.Tracked = true
+	batch, be := a.steam.achievementProgress(ctx, c, []string{id})
+	var hint *AchievementProgress
+	if p, ok := batch[id]; ok {
+		hint = &p
+		add("Batch GetAchievementsProgress", fmt.Sprintf("%d/%d (advisory)", p.Unlocked, p.Total), true)
+	} else if be != nil {
+		out = append(out, Diagnostic{Name: "Batch progress (optional)", Result: be.Error(), Optional: true})
+	} else {
+		out = append(out, Diagnostic{Name: "Batch progress (optional)", Result: "No record returned", Optional: true})
+	}
+	modern, me := a.steam.modernStatsWithProgress(ctx, c, id, old, hint)
 	if me != nil {
-		add("Experimental GetUserAchievements", me.Error(), false)
+		add("Primary GetUserAchievements", me.Error(), false)
 	} else {
-		add("Experimental GetUserAchievements", fmt.Sprintf("%d/%d achievements · %d sets", modern.MyTotal, modern.GameTotal, len(modern.Sets)), modern.Known && modern.GameTotal > 0)
+		add("Primary GetUserAchievements", fmt.Sprintf("%d/%d achievements · %d sets", modern.MyTotal, modern.GameTotal, len(modern.Sets)), modern.Known && modern.GameTotal > 0)
 	}
-	legacy, le := a.steam.stats(ctx, c, id, old)
-	if le != nil {
-		add("Legacy GetPlayerAchievements", le.Error(), false)
+	modernOK := me == nil && modern.Known && modern.GameTotal > 0
+	var legacy Game
+	legacyOK := false
+	if modernOK {
+		out = append(out, Diagnostic{Name: "Legacy GetPlayerAchievements", Result: "Not needed: Primary API succeeded", Optional: true})
 	} else {
-		add("Legacy GetPlayerAchievements", fmt.Sprintf("%d/%d achievements", legacy.MyTotal, legacy.GameTotal), legacy.Known && legacy.GameTotal > 0)
+		var le error
+		legacy, le = a.steam.stats(ctx, c, id, old)
+		if le == nil && legacy.MyTotal == 0 && ((hint != nil && hint.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
+			le = fmt.Errorf("Zero would contradict known unlocks")
+		}
+		legacyOK = le == nil && legacy.Known && legacy.GameTotal > 0
+		if le != nil {
+			add("Legacy GetPlayerAchievements", le.Error(), false)
+		} else {
+			add("Legacy GetPlayerAchievements", fmt.Sprintf("%d/%d achievements", legacy.MyTotal, legacy.GameTotal), legacyOK)
+		}
 	}
-	if modern.Known && modern.GameTotal > 0 || legacy.Known && legacy.GameTotal > 0 {
+	if modernOK || legacyOK {
 		g := legacy
-		if modern.Known && modern.GameTotal > 0 {
+		if modernOK {
 			g = modern
 		}
 		msg := "No dated unlock returned"
+		if g.MyTotal == 0 {
+			msg = "No achievements unlocked yet"
+		}
 		if g.LastAchievement != "" {
 			msg = "Unlock timestamp available"
 		}
-		add("Unlock dates", msg, g.LastAchievement != "")
-		add("Achievement sets", fmt.Sprintf("%d validated groups", len(modern.Sets)), len(modern.Sets) > 0)
+		add("Unlock dates", msg, g.LastAchievement != "" || g.MyTotal == 0)
+		add("Achievement sets", fmt.Sprintf("%d validated groups", len(g.Sets)), modernOK && len(g.Sets) > 0)
 		add("Steam completion status", func() string {
-			if modern.SteamComplete == nil {
+			if !modernOK || g.SteamComplete == nil {
 				return "Not available"
 			}
-			if *modern.SteamComplete {
+			if *g.SteamComplete {
 				return "Completed"
 			}
 			return "Incomplete"
-		}(), modern.SteamComplete != nil)
+		}(), modernOK && g.SteamComplete != nil)
 	} else {
 		add("Personal access", "Steam did not return usable personal achievements for this game. Try a known played game.", false)
 	}

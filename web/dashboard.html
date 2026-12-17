@@ -71,6 +71,7 @@
                     <small id="full-summary">{{if .Sync.Individual}}{{.Sync.FullSummary}}{{end}}</small>
                     <div class="sync-details" id="sync-details" {{if or (not .Sync.Running) .Sync.Individual}}hidden{{end}}>
                         <span id="sync-good">{{.Sync.WithAchievements}} with achievements</span>
+                        <span id="sync-zero">{{.Sync.ZeroUnlocks}} not started</span>
                         <span id="sync-no">{{.Sync.NoAchievements}} without achievements</span>
                         <span id="sync-unavailable">{{.Sync.PersonalUnavailable}} personal data unavailable</span>
                         <span id="sync-unknown">{{.Sync.SupportUnknown}} support unknown</span>

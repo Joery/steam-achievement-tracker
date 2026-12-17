@@ -249,6 +249,9 @@ func (a *App) runSync(c Config, only string) {
 			g.IconAttempt = cur.IconAttempt
 			if g.GameTotal > 0 && g.Known {
 				a.syncState.WithAchievements++
+				if g.MyTotal == 0 {
+					a.syncState.ZeroUnlocks++
+				}
 				successfulPersonal = true
 				denied = 0
 				if g.Complete() {

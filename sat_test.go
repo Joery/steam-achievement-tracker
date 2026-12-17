@@ -924,7 +924,7 @@ func TestPrimaryProviderPerGame(t *testing.T) {
 		_ = json.Unmarshal([]byte(r.URL.Query().Get("input_json")), &input)
 		switch r.URL.Path {
 		case "/IPlayerService/GetOwnedGames/v1/":
-			fmt.Fprint(w, `{"response":{"game_count":2,"games":[{"appid":101,"name":"First","has_community_visible_stats":true},{"appid":102,"name":"Second","has_community_visible_stats":true}]}}`)
+			fmt.Fprint(w, `{"response":{"game_count":3,"games":[{"appid":101,"name":"First","has_community_visible_stats":true},{"appid":102,"name":"Second","has_community_visible_stats":true},{"appid":103,"name":"Third","has_community_visible_stats":true}]}}`)
 		case "/IPlayerService/GetGameAchievements/v1/":
 			if input.AppID == 101 {
 				w.WriteHeader(404)
@@ -932,6 +932,10 @@ func TestPrimaryProviderPerGame(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
 		case "/IPlayerService/GetUserAchievements/v1/":
+			if input.AppID == 103 {
+				fmt.Fprint(w, `{"response":{"schema_hash":20}}`)
+				return
+			}
 			if userCalls.Add(1) == 1 {
 				fmt.Fprint(w, `{"response":{"schema_hash":21,"achievements":[]}}`)
 				return
@@ -956,7 +960,7 @@ func TestPrimaryProviderPerGame(t *testing.T) {
 	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
 	a.runSync(*a.config, "")
 	first, second := a.db.Games["101"], a.db.Games["102"]
-	if first.Known || !strings.Contains(first.Error, "Modern:") || !strings.Contains(first.Error, "Legacy:") || !second.Known || second.MyTotal != 1 || second.GameTotal != 2 || userCalls.Load() != 2 || legacyCalls.Load() != 1 {
+	if first.Known || !strings.Contains(first.Error, "Modern:") || !strings.Contains(first.Error, "Legacy:") || !second.Known || second.MyTotal != 1 || second.GameTotal != 2 || userCalls.Load() != 2 || legacyCalls.Load() != 1 || a.syncSnapshot().ZeroUnlocks != 1 {
 		t.Fatalf("Primary provider: %+v %+v, calls %d/%d", first, second, userCalls.Load(), legacyCalls.Load())
 	}
 }
@@ -1173,4 +1177,60 @@ func TestRenameAndAssetRoutes(t *testing.T) {
 	if err := readJSON(filepath.Join(a.dir, "games.json"), &db); err != nil || !db.Games["5324440"].NameOverride {
 		t.Fatalf("Custom title not persisted: %+v, %v", db, err)
 	}
+}
+
+func TestDiagnosticsDoNotUseStaleCountsOrUnneededLegacy(t *testing.T) {
+	var fail atomic.Bool
+	var legacyCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUser/GetPlayerSummaries/v2/":
+			fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Test"}]}}`)
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":1,"games":[{"appid":101,"name":"Example"}]}}`)
+		case "/IPlayerService/GetAchievementsProgress/v1/":
+			w.WriteHeader(403)
+		case "/IPlayerService/GetGameAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			if fail.Load() {
+				w.WriteHeader(403)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			legacyCalls.Add(1)
+			w.WriteHeader(403)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.db.Games["101"] = Game{Name: "Example", Known: true, MyTotal: 1, GameTotal: 2}
+	c := Config{SteamID: "76561198000000000"}
+	report := a.diagnose(context.Background(), c, "101")
+	if legacyCalls.Load() != 0 {
+		t.Fatal("Legacy called after primary success")
+	}
+	for _, d := range report {
+		if d.Name == "Legacy GetPlayerAchievements" && !d.Optional {
+			t.Fatal("Legacy failure incorrectly presented as required")
+		}
+	}
+	fail.Store(true)
+	report = a.diagnose(context.Background(), c, "101")
+	for _, d := range report {
+		if d.Name == "Personal access" && !d.OK {
+			return
+		}
+	}
+	t.Fatal("Diagnostics did not report unavailable live data")
 }
