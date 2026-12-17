@@ -741,7 +741,7 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 	for _, row := range rows {
 		g, exists := a.db.Games[row.ID]
 		g.Tracked = true
-		if g.Discovery == "" {
+		if !exists {
 			g.Discovery = "CSV import"
 		}
 		if !g.NameOverride && (!exists || placeholderName(g.Name, row.ID)) && !placeholderName(row.Name, row.ID) {
