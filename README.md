@@ -77,4 +77,4 @@ Automated tests run through GitHub Actions. Docker images are built and publishe
 Contributions are welcome. If you find any issues or have improvements, you can create an [issue](https://github.com/Joery/steam-achievement-tracker/issues) or [pull request](https://github.com/Joery/steam-achievement-tracker/pulls).
 
 ## License
-This repo is licensed under the [GNU General Public License v3.0](LICENSE). [Bootstrap](https://github.com/twbs/bootstrap) is licensed under MIT. Not affiliated with Valve or Steam.
+This repo is licensed under the [GNU General Public License v3.0](LICENSE). [Bootstrap](https://github.com/twbs/bootstrap) and [Bootstrap Icons](https://github.com/twbs/icons) are licensed under MIT. Not affiliated with Valve or Steam.

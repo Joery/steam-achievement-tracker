@@ -110,12 +110,10 @@ button:focus-visible, a:focus-visible {
     border: 1px solid #638bc5;
     background: var(--sat-brand);
     color: #eaf2ff;
-    font-size: 14px;
-    letter-spacing: .5px;
-    font-weight: 750;
     border-radius: 8px;
     width: 46px;
     height: 40px;
+    flex-shrink: 0;
 }
 
 .header-actions, .toolbar {
@@ -751,4 +749,27 @@ h1 {
     display: flex;
     gap: 6px;
     justify-content: flex-end;
+}
+
+.sat-icon {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    fill: currentColor;
+    vertical-align: -0.125em;
+    flex-shrink: 0;
+}
+
+.brand-mark .sat-icon {
+    width: 28px;
+    height: 28px;
+}
+
+[data-bs-theme="dark"] .theme-icon-dark,
+[data-bs-theme="light"] .theme-icon-light {
+    display: none;
+}
+
+.github-link {
+    white-space: nowrap;
 }

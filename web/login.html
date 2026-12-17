@@ -12,12 +12,12 @@
     <body class="auth-body">
         <main class="auth-card">
             <a class="brand" href="/">
-                <span class="brand-mark">SAT</span>
+                <span class="brand-mark">{{template "icon" "steam"}}</span>
                 <span>Steam Achievement Tracker</span>
             </a>
             {{if .Settings}}
             <div class="d-flex align-items-center gap-2 mb-2">
-                <a class="btn btn-sm btn-outline-secondary" href="/" title="Back to dashboard">Back</a>
+                <a class="btn btn-sm btn-outline-secondary" href="/" title="Back to dashboard" aria-label="Back">{{template "icon" "arrow-left"}}</a>
                 <h1 class="mb-0">{{.Title}}</h1>
             </div>
             {{else}}
@@ -44,7 +44,7 @@
                     <label class="form-label mt-2" for="domain">Domain for Steam registration</label>
                     <div class="input-group">
                         <input class="form-control" id="domain" value="localhost" aria-label="Domain for Steam API key registration">
-                        <button class="btn btn-outline-secondary" type="button" id="copy-domain">Copy</button>
+                        <button class="btn btn-outline-secondary" type="button" id="copy-domain">{{template "icon" "copy"}} Copy</button>
                     </div>
                     <div class="form-text" id="domain-status" aria-live="polite">Detected from the browser address, edit if needed.</div>
                 </div>
@@ -89,7 +89,7 @@
                     <label class="form-label" for="current_password">Current password</label>
                     <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password" required>
                 </div>
-                <button type="submit" class="btn btn-primary w-100">Save settings</button>
+                <button type="submit" class="btn btn-primary w-100">{{template "icon" "gear"}} Save settings</button>
             </form>
             <section class="drawer-section">
                 <h3>Diagnostics</h3>
@@ -97,7 +97,7 @@
                     <input type="hidden" name="csrf" value="{{.CSRF}}">
                     <label class="form-label" for="test-id">Test App ID (optional)</label>
                     <input id="test-id" class="form-control mb-2" name="id" inputmode="numeric" pattern="[0-9]{1,10}" value="{{.TestID}}" placeholder="e.g. 730">
-                    <button type="submit" class="btn btn-outline-secondary w-100" id="test-connection">Test</button>
+                    <button type="submit" class="btn btn-outline-secondary w-100" id="test-connection">{{template "icon" "arrow-clockwise"}} <span id="test-connection-label">Test</span></button>
                 </form>
                 {{if .Diagnostics}}
                 <div class="diagnostics mt-3" aria-live="polite">

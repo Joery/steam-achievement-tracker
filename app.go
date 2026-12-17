@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed web/*.html web/css/* web/js/* web/timezones.json
+//go:embed web/*.html web/css/* web/js/* web/img/* web/timezones.json
 var webFS embed.FS
 
 type SyncState struct {
@@ -101,7 +101,7 @@ func (a *App) router() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	for _, dir := range []string{"css", "js"} {
+	for _, dir := range []string{"css", "js", "img"} {
 		static, err := fs.Sub(webFS, "web/"+dir)
 		if err != nil {
 			panic(err)
@@ -140,7 +140,7 @@ func (a *App) router() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-		if strings.HasPrefix(r.URL.Path, "/css/") || strings.HasPrefix(r.URL.Path, "/js/") || r.URL.Path == "/timezones.json" {
+		if strings.HasPrefix(r.URL.Path, "/css/") || strings.HasPrefix(r.URL.Path, "/js/") || strings.HasPrefix(r.URL.Path, "/img/") || r.URL.Path == "/timezones.json" {
 			w.Header().Set("Cache-Control", "no-cache")
 		} else {
 			w.Header().Set("Cache-Control", "no-store")

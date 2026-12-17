@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -1233,4 +1235,78 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededLegacy(t *testing.T) {
 		}
 	}
 	t.Fatal("Diagnostics did not report unavailable live data")
+}
+
+func TestInterfaceIcons(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	get := func(path string, authenticated bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		if authenticated {
+			req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	checkIcons := func(path string, authenticated bool, icons ...string) {
+		t.Helper()
+		w := get(path, authenticated)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "</html>") {
+			t.Fatalf("GET %s: %d", path, w.Code)
+		}
+		for _, icon := range icons {
+			if !strings.Contains(w.Body.String(), "/img/bootstrap-icons.svg#"+icon) {
+				t.Errorf("Missing icon %s on %s", icon, path)
+			}
+		}
+	}
+	checkIcons("/setup", false, "copy", "github", "steam")
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.db.Games["101"] = Game{Name: "Visible game", Tracked: true, Known: true, MyTotal: 2, GameTotal: 2}
+	a.db.Games["102"] = Game{Name: "Hidden game", Tracked: true, Hidden: true, Known: true, MyTotal: 2, GameTotal: 2}
+	checkIcons("/login", false, "github", "steam")
+	checkIcons("/settings", true, "arrow-clockwise", "arrow-left", "gear", "github", "steam")
+	checkIcons("/", true, "arrow-clockwise", "bar-chart", "box-arrow-right", "download", "eye", "eye-slash", "gear", "github", "moon-stars", "pencil", "plus-lg", "steam", "sun", "upload", "x-lg")
+	w := get("/img/bootstrap-icons.svg", false)
+	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "image/svg+xml") || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("Invalid icon response: %d %v", w.Code, w.Header())
+	}
+	if w := get("/icons/101.jpg", false); w.Code != 303 {
+		t.Fatalf("Private game icon was accessible without authentication: %d", w.Code)
+	}
+	symbols := map[string]bool{}
+	decoder := xml.NewDecoder(strings.NewReader(w.Body.String()))
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if element, ok := token.(xml.StartElement); ok && element.Name.Local == "symbol" {
+			for _, attr := range element.Attr {
+				if attr.Name.Local == "id" {
+					symbols[attr.Value] = true
+				}
+			}
+		}
+	}
+	re := regexp.MustCompile(`template "icon" "([a-z-]+)"`)
+	for _, file := range []string{"web/dashboard.html", "web/login.html", "web/shared.html"} {
+		content, err := webFS.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range re.FindAllStringSubmatch(string(content), -1) {
+			if !symbols[match[1]] {
+				t.Errorf("Missing SVG icon %s in %s", match[1], file)
+			}
+		}
+	}
 }

@@ -12,7 +12,7 @@
         if (!themeToggle)
             return;
         const label = root.dataset.bsTheme === 'dark' ? 'Light mode' : 'Dark mode';
-        themeToggle.textContent = label;
+        themeToggle.title = label;
         themeToggle.setAttribute('aria-label', label);
     }
     updateThemeLabel();
@@ -72,7 +72,7 @@
     const testButton = document.getElementById('test-connection');
     testButton?.form.addEventListener('submit', () => {
         testButton.disabled = true;
-        testButton.textContent = 'Testing…';
+        document.getElementById('test-connection-label').textContent = 'Testing…';
     });
     document.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => document.getElementById(button.dataset.open)?.showModal()));
     document.querySelectorAll('[data-rename-id]').forEach(button => {

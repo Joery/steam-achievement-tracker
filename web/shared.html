@@ -1,5 +1,13 @@
+{{define "icon"}}
+    <svg class="sat-icon" aria-hidden="true" focusable="false">
+        <use href="/img/bootstrap-icons.svg#{{.}}"></use>
+    </svg>
+{{end}}
+
 {{define "github-link"}}
-    <a href="https://github.com/Joery/steam-achievement-tracker" target="_blank" rel="noopener noreferrer" class="github-link">GitHub</a>
+    <a href="https://github.com/Joery/steam-achievement-tracker" target="_blank" rel="noopener noreferrer" class="github-link">
+        {{template "icon" "github"}} GitHub
+    </a>
 {{end}}
 
 {{define "footer"}}
