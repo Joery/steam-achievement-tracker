@@ -1370,3 +1370,40 @@ func TestSyncProgressRendering(t *testing.T) {
 		t.Fatalf("Progress still displayed after sync: %+v, %v", response, err)
 	}
 }
+
+func TestDashboardFilterCounts(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.db.Games = map[string]Game{
+		"101": {Name: "Completed game", Tracked: true, Known: true, MyTotal: 2, GameTotal: 2},
+		"102": {Name: "Another completed game", Tracked: true, Known: true, MyTotal: 3, GameTotal: 3},
+		"103": {Name: "Reopened game", Tracked: true, Known: true, EverCompleted: true, MyTotal: 2, GameTotal: 3},
+		"104": {Name: "In progress game", Tracked: true, Known: true, MyTotal: 1, GameTotal: 4},
+		"105": {Name: "Unknown game", Tracked: true},
+		"106": {Name: "Hidden game", Tracked: true, Hidden: true, Known: true, MyTotal: 2, GameTotal: 2},
+		"107": {Name: "Untracked game", Known: true, GameTotal: 4},
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "</html>") {
+		t.Fatalf("Invalid dashboard response: %d", w.Code)
+	}
+	for _, want := range []string{
+		`data-filter="all">All (5)</button>`,
+		`data-filter="Completed">Completed (2)</button>`,
+		`data-filter="Recomplete">Recomplete (1)</button>`,
+		`data-filter="In progress">In progress (1)</button>`,
+		`data-filter="Unknown">Unknown (1)</button>`,
+		`data-filter="Hidden">Hidden (1)</button>`,
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("Missing filter count %s", want)
+		}
+	}
+}

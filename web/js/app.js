@@ -98,13 +98,17 @@
         function apply() {
             const q = search.value.toLowerCase().trim();
             let n = 0;
+            let tabTotal = 0;
             for (const row of rows) {
-                const visible = (filter === 'Hidden' ? row.dataset.hidden === 'true' : row.dataset.hidden !== 'true' && (filter === 'all' || filter === row.dataset.status)) && (row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q));
+                const inTab = filter === 'Hidden' ? row.dataset.hidden === 'true' : row.dataset.hidden !== 'true' && (filter === 'all' || filter === row.dataset.status);
+                const visible = inTab && (row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q));
                 row.hidden = !visible;
+                if (inTab)
+                    tabTotal++;
                 if (visible)
                     n++;
             }
-            document.getElementById('visible-count').textContent = `${n} of ${rows.filter(row => filter === 'Hidden' ? row.dataset.hidden === 'true' : row.dataset.hidden !== 'true').length} games`;
+            document.getElementById('visible-count').textContent = `${n} of ${tabTotal} games`;
             document.getElementById('no-games').hidden = n !== 0;
             document.querySelectorAll('.filter').forEach(b => { b.classList.toggle('active', b.dataset.filter === filter); b.setAttribute('aria-pressed', String(b.dataset.filter === filter)); });
         }
