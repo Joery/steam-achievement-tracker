@@ -150,7 +150,7 @@
                                         </div>
                                     </div>
                                 </td>
-                                <td class="mono muted">{{.ID}}</td>
+                                <td class="mono muted" title="{{if .Discovery}}Discovered via {{.Discovery}}{{else}}Discovery source not recorded{{end}}">{{.ID}}</td>
                                 <td class="number">{{if .HasUnlocked}}{{.MyTotal}}{{else}}—{{end}}</td>
                                 <td class="number">{{if .HasTotal}}{{.GameTotal}}{{else}}—{{end}}</td>
                                 <td>

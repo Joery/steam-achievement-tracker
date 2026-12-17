@@ -23,15 +23,16 @@ import (
 )
 
 type SteamClient struct {
-	base     string
-	client   *http.Client
-	mu       sync.Mutex
-	next     time.Time
-	interval time.Duration
+	base      string
+	storeBase string
+	client    *http.Client
+	mu        sync.Mutex
+	next      time.Time
+	interval  time.Duration
 }
 
 func newSteamClient() *SteamClient {
-	return &SteamClient{base: "https://api.steampowered.com", client: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, interval: 200 * time.Millisecond}
+	return &SteamClient{base: "https://api.steampowered.com", storeBase: "https://store.steampowered.com", client: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, interval: 200 * time.Millisecond}
 }
 
 func (s *SteamClient) pace(ctx context.Context) error {
@@ -194,20 +195,38 @@ type OwnedGame struct {
 }
 
 func (s *SteamClient) owned(ctx context.Context, c Config) ([]OwnedGame, error) {
-	var r struct {
-		Response struct {
-			Count *int        `json:"game_count"`
-			Games []OwnedGame `json:"games"`
-		} `json:"response"`
+	query := url.Values{
+		"key": {c.APIKey}, "steamid": {c.SteamID}, "include_appinfo": {"1"},
+		"include_played_free_games": {"1"}, "skip_unvetted_apps": {"0"},
+		"include_free_sub": {"1"}, "include_family_licenses": {"1"}, "include_all_free_games": {"1"},
 	}
-	e := s.get(ctx, "/IPlayerService/GetOwnedGames/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "include_appinfo": {"1"}, "include_played_free_games": {"1"}, "skip_unvetted_apps": {"0"}}, &r)
-	if e != nil {
-		return nil, e
+	fetch := func() ([]OwnedGame, error) {
+		var reply struct {
+			Response struct {
+				Count *int        `json:"game_count"`
+				Games []OwnedGame `json:"games"`
+			} `json:"response"`
+		}
+		if err := s.get(ctx, "/IPlayerService/GetOwnedGames/v1/", query, &reply); err != nil {
+			return nil, err
+		}
+		if reply.Response.Count == nil && reply.Response.Games == nil {
+			return nil, errors.New("Steam library is not accessible with this API-key.")
+		}
+		return reply.Response.Games, nil
 	}
-	if r.Response.Count == nil && r.Response.Games == nil {
-		return nil, errors.New("Steam library is not accessible with this API-key.")
+	games, err := fetch()
+	if err == nil || ctx.Err() != nil {
+		return games, err
 	}
-	return r.Response.Games, nil
+	var status *steamError
+	if errors.As(err, &status) && (status.Code == 429 || status.Code == 408 || status.Code >= 500) {
+		return nil, err
+	}
+	query.Del("include_free_sub")
+	query.Del("include_family_licenses")
+	query.Del("include_all_free_games")
+	return fetch()
 }
 
 func (s *SteamClient) resolve(ctx context.Context, key, input string) (string, string, error) {

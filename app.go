@@ -462,6 +462,9 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		g.Name = "App " + id
 	}
 	g.Tracked = true
+	if g.Discovery == "" {
+		g.Discovery = "manual"
+	}
 	if g.Hidden {
 		a.mu.Unlock()
 		http.Redirect(w, r, "/?message=Game+is+hidden.+Unhide+it+from+the+Hidden+tab.", 303)
@@ -687,7 +690,10 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 	for _, row := range rows {
 		g, exists := a.db.Games[row.ID]
 		g.Tracked = true
-		if !exists || g.Name == "" {
+		if g.Discovery == "" {
+			g.Discovery = "CSV import"
+		}
+		if !exists || placeholderName(g.Name, row.ID) {
 			g.Name = row.Name
 		}
 		if !g.Known && g.LastChecked == "" {

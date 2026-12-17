@@ -1055,3 +1055,88 @@ func TestVerifiedEmptySchemaWithBatchHint(t *testing.T) {
 		t.Fatalf("Expected confirmed empty schema: %+v, %v, calls=%d", g, err, calls.Load())
 	}
 }
+
+func TestExpandedLibraryFallbackAndStoreMetadata(t *testing.T) {
+	ownedCalls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetOwnedGames/v1/":
+			ownedCalls.Add(1)
+			if r.URL.Query().Get("include_all_free_games") != "" {
+				w.WriteHeader(400)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"game_count":1,"games":[{"appid":101,"name":"Example"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{}}`)
+		case "/api/appdetails":
+			if r.URL.Query().Get("key") != "" || r.URL.Query().Get("steamid") != "" || r.URL.Query().Get("appids") != "101" {
+				t.Error("Private credentials in public store request")
+				w.WriteHeader(400)
+				return
+			}
+			fmt.Fprint(w, `{"101":{"success":true,"data":{"name":"Store title"}}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, storeBase: server.URL, client: server.Client()}
+	c := Config{APIKey: strings.Repeat("a", 32), SteamID: "76561198000000000"}
+	games, err := s.owned(context.Background(), c)
+	if err != nil || len(games) != 1 || ownedCalls.Load() != 2 {
+		t.Fatalf("Fallback failed: %+v, %v", games, err)
+	}
+	name, err := s.gameName(context.Background(), c, "101")
+	if err != nil || name != "Store title" {
+		t.Fatalf("Store metadata failed: %q, %v", name, err)
+	}
+}
+
+func TestHistoryDiscovery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetOwnedGames/v1/":
+			if r.URL.Query().Get("include_all_free_games") != "1" || r.URL.Query().Get("include_family_licenses") != "1" {
+				t.Error("Expanded discovery parameters missing")
+			}
+			fmt.Fprint(w, `{"response":{"game_count":1,"games":[{"appid":101,"name":"Steam name","has_community_visible_stats":true}]}}`)
+		case "/IPlayerService/ClientGetLastPlayedTimes/v1/":
+			fmt.Fprint(w, `{"response":{"games":[{"appid":101},{"appid":380,"playtime_forever":120}]}}`)
+		case "/IPlayerService/GetAchievementsProgress/v1/":
+			w.WriteHeader(403)
+		case "/IPlayerService/GetGameAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":10,"achievements":[{"internal_name":"a","internal_key":1}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":10,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"gameName":"Half-Life 2: Episode One","availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := newApp(ctx, t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32), TimeZone: "UTC"}
+	a.db.Games["101"] = Game{Name: "Steam name", Tracked: true}
+	for _, id := range []string{"101", "380"} {
+		if err := os.WriteFile(filepath.Join(a.dir, "icons", id+".jpg"), []byte("cached"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.syncState = SyncState{Running: true}
+	a.runSync(*a.config, "")
+	if st := a.syncSnapshot(); st.Done != 2 || st.Completed != 2 || st.Errors != 0 {
+		t.Fatalf("Bad summary: %+v", st)
+	}
+	if g := a.db.Games["380"]; g.Name != "Half-Life 2: Episode One" || g.Discovery != "play history" || !g.Complete() || !g.Tracked {
+		t.Fatalf("Missing historical app: %+v", g)
+	}
+}

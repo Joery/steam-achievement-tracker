@@ -83,8 +83,11 @@ func (a *App) runSync(c Config, only string) {
 				continue
 			}
 			g := a.db.Games[id]
-			if o.Name != "" {
+			if o.Name != "" && !placeholderName(o.Name, id) {
 				g.Name = o.Name
+			}
+			if g.Discovery == "" {
+				g.Discovery = "library"
 			}
 			if g.Name == "" {
 				g.Name = "App " + id
@@ -102,7 +105,41 @@ func (a *App) runSync(c Config, only string) {
 			g.Playtime = o.Playtime
 			a.db.Games[id] = g
 		}
+		a.syncState.Message = "Checking previously played applications"
 		a.mu.Unlock()
+		mergeHistory := func(history []OwnedGame, source string) {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			for _, o := range history {
+				id := strconv.FormatUint(uint64(o.AppID), 10)
+				if !validAppID(id) {
+					continue
+				}
+				g, exists := a.db.Games[id]
+				if !exists {
+					g.Name = "App " + id
+					g.Discovery = source
+				}
+				if placeholderName(g.Name, id) && o.Name != "" {
+					g.Name = o.Name
+				}
+				if g.IconHash == "" && validHex(o.Icon, 40) {
+					g.IconHash = o.Icon
+				}
+				g.Playtime = max(g.Playtime, o.Playtime)
+				a.db.Games[id] = g
+			}
+		}
+		if history, err := a.steam.lastPlayed(a.ctx, c); err == nil {
+			mergeHistory(history, "play history")
+		} else {
+			log.Print("Optional play-history discovery unavailable: ", err)
+		}
+		if recent, err := a.steam.recentlyPlayed(a.ctx, c); err == nil {
+			mergeHistory(recent, "recent play history")
+		} else {
+			log.Print("Optional recent-play discovery unavailable: ", err)
+		}
 	}
 	a.mu.Lock()
 	ids := []string{}
@@ -161,6 +198,11 @@ func (a *App) runSync(c Config, only string) {
 			hint = &p
 		}
 		g, e := a.steam.preferredStatsWithProgress(a.ctx, c, id, old, true, hint)
+		if placeholderName(g.Name, id) && (g.Tracked || g.GameTotal > 0) {
+			if name, err := a.steam.gameName(a.ctx, c, id); err == nil {
+				g.Name = name
+			}
+		}
 		a.mu.Lock()
 		cur := a.db.Games[id]
 		if e != nil {
@@ -170,7 +212,7 @@ func (a *App) runSync(c Config, only string) {
 				cur.GameTotal = g.GameTotal
 				cur.TotalKnown = true
 			}
-			if cur.Name == "" || cur.Name == "App "+id {
+			if placeholderName(cur.Name, id) {
 				if g.Name != "" {
 					cur.Name = g.Name
 				}
@@ -189,6 +231,7 @@ func (a *App) runSync(c Config, only string) {
 			}
 		} else {
 			g.Tracked = g.Tracked || cur.Tracked
+			g.Discovery = cur.Discovery
 			g.Hidden = cur.Hidden
 			g.EverCompleted = g.EverCompleted || cur.EverCompleted
 			if g.LastCompleted == "" {

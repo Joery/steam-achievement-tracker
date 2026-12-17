@@ -38,6 +38,7 @@ type Game struct {
 	Hidden          bool             `json:"hidden,omitempty"`
 	IconAttempt     string           `json:"icon_attempt,omitempty"`
 	Name            string           `json:"name"`
+	Discovery       string           `json:"discovery,omitempty"`
 	MyTotal         int              `json:"my_total"`
 	GameTotal       int              `json:"game_total"`
 	Known           bool             `json:"counts_known"`

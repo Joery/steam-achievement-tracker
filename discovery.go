@@ -2,7 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 )
 
 type AchievementProgress struct {
@@ -65,4 +71,67 @@ func (s *SteamClient) achievementProgress(ctx context.Context, c Config, ids []s
 		}
 	}
 	return out, nil
+}
+
+func (s *SteamClient) lastPlayed(ctx context.Context, c Config) ([]OwnedGame, error) {
+	var reply struct {
+		Games []OwnedGame `json:"games"`
+	}
+	if err := s.service(ctx, c, "ClientGetLastPlayedTimes", map[string]any{"min_last_played": 0}, &reply); err != nil {
+		return nil, err
+	}
+	return reply.Games, nil
+}
+
+func (s *SteamClient) recentlyPlayed(ctx context.Context, c Config) ([]OwnedGame, error) {
+	var reply struct {
+		Response struct {
+			Games []OwnedGame `json:"games"`
+		} `json:"response"`
+	}
+	if err := s.get(ctx, "/IPlayerService/GetRecentlyPlayedGames/v1/", url.Values {
+		"key": {c.APIKey}, "steamid": {c.SteamID}, "count": {"0"},
+	}, &reply); err != nil {
+		return nil, err
+	}
+	return reply.Response.Games, nil
+}
+
+func placeholderName(name, id string) bool {
+	return strings.TrimSpace(name) == "" || name == "App "+id
+}
+
+func (s *SteamClient) gameName(ctx context.Context, c Config, id string) (string, error) {
+	var reply schemaResponse
+	err := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values {
+		"key": {c.APIKey}, "appid": {id}, "l": {"english"},
+	}, &reply)
+	if err == nil && reply.Game != nil && !placeholderName(reply.Game.Name, id) {
+		return reply.Game.Name, nil
+	}
+	if s.storeBase != "" && validAppID(id) && ctx.Err() == nil {
+		if err := s.pace(ctx); err != nil {
+			return "", err
+		}
+		query := url.Values{"appids": {id}, "l": {"english"}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.storeBase+"/api/appdetails?"+query.Encode(), nil)
+		if err == nil {
+			response, err := s.client.Do(req)
+			if err == nil {
+				defer response.Body.Close()
+				var details map[string]struct {
+					Success bool `json:"success"`
+					Data    struct {
+						Name string `json:"name"`
+					} `json:"data"`
+				}
+				if response.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&details) == nil {
+					if item, ok := details[id]; ok && item.Success && !placeholderName(item.Data.Name, id) {
+						return item.Data.Name, nil
+					}
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("Game name unavailable")
 }

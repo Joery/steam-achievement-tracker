@@ -179,12 +179,6 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 		}
 	}
 	g := old
-	if g.Name == "" || g.Name == "App "+id {
-		var name schemaResponse
-		if s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{"key": {c.APIKey}, "appid": {id}, "l": {"english"}}, &name) == nil && name.Game != nil && name.Game.Name != "" {
-			g.Name = name.Game.Name
-		}
-	}
 	g.Known = true
 	g.MyTotal = got
 	g.GameTotal = len(defs)
