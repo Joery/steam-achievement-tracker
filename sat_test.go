@@ -1093,7 +1093,7 @@ func TestExpandedLibraryFallbackAndStoreMetadata(t *testing.T) {
 	}
 }
 
-func TestHistoryDiscovery(t *testing.T) {
+func TestHistoryDiscoveryAndManualMetadata(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/IPlayerService/GetOwnedGames/v1/":
@@ -1125,7 +1125,7 @@ func TestHistoryDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.config = &Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32), TimeZone: "UTC"}
-	a.db.Games["101"] = Game{Name: "Steam name", Tracked: true}
+	a.db.Games["101"] = Game{Name: "Custom name", NameOverride: true, Tracked: true}
 	for _, id := range []string{"101", "380"} {
 		if err := os.WriteFile(filepath.Join(a.dir, "icons", id+".jpg"), []byte("cached"), 0600); err != nil {
 			t.Fatal(err)
@@ -1138,5 +1138,39 @@ func TestHistoryDiscovery(t *testing.T) {
 	}
 	if g := a.db.Games["380"]; g.Name != "Half-Life 2: Episode One" || g.Discovery != "play history" || !g.Complete() || !g.Tracked {
 		t.Fatalf("Missing historical app: %+v", g)
+	}
+	if a.db.Games["101"].Name != "Custom name" {
+		t.Fatal("Custom title overwritten by library metadata")
+	}
+}
+
+func TestRenameAndAssetRoutes(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.db.Games["5324440"] = Game{Name: "App 5324440", Tracked: true}
+	h := a.router()
+	for _, path := range []string{"/css/bootstrap.min.css", "/css/style.css", "/js/app.js", "/timezones.json"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || w.Body.Len() == 0 || w.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("Asset missing: %s (%d)", path, w.Code)
+		}
+	}
+	params := url.Values{"csrf": {"csrf"}, "id": {"5324440"}, "name": {"Meltdown Crew Demo"}}
+	req := httptest.NewRequest("POST", "/rename", strings.NewReader(params.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if g := a.db.Games["5324440"]; w.Code != 303 || g.Name != "Meltdown Crew Demo" || !g.NameOverride {
+		t.Fatalf("Rename failed: %d %+v", w.Code, g)
+	}
+	var db Database
+	if err := readJSON(filepath.Join(a.dir, "games.json"), &db); err != nil || !db.Games["5324440"].NameOverride {
+		t.Fatalf("Custom title not persisted: %+v, %v", db, err)
 	}
 }

@@ -346,7 +346,7 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 		ge = errors.New("Global achievement list missing")
 	}
 	if se == nil && schema.Game != nil {
-		if schema.Game.Name != "" && (old.Name == "" || old.Name == "App "+id) {
+		if schema.Game.Name != "" && !old.NameOverride && placeholderName(old.Name, id) {
 			old.Name = schema.Game.Name
 		}
 		for _, a := range schema.Game.Stats.Achievements {
@@ -387,7 +387,7 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 		}
 		return old, errors.New("GetPlayerAchievements: Missing achievement list")
 	}
-	if player.Stats.Name != "" && (old.Name == "" || old.Name == "App "+id) {
+	if player.Stats.Name != "" && !old.NameOverride && placeholderName(old.Name, id) {
 		old.Name = player.Stats.Name
 	}
 	got := map[string]bool{}
@@ -451,7 +451,11 @@ func (s *SteamClient) icon(ctx context.Context, dir, id, hash string) bool {
 	if validHex(hash, 40) {
 		urls = append(urls, "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg", "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg", "https://media.steampowered.com/steamcommunity/public/images/apps/"+id+"/"+hash+".jpg")
 	}
-	urls = append(urls, "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+id+"/capsule_184x69.jpg", "https://cdn.cloudflare.steamstatic.com/steam/apps/"+id+"/header.jpg")
+	urls = append(urls,
+		"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+id+"/capsule_184x69.jpg",
+		"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+id+"/library_600x900.jpg",
+		"https://cdn.cloudflare.steamstatic.com/steam/apps/"+id+"/header.jpg",
+		"https://cdn.akamai.steamstatic.com/steam/apps/"+id+"/capsule_184x69.jpg")
 	for _, u := range urls {
 		if ctx.Err() != nil {
 			return false

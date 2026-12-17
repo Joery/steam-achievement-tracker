@@ -83,7 +83,7 @@ func (a *App) runSync(c Config, only string) {
 				continue
 			}
 			g := a.db.Games[id]
-			if o.Name != "" && !placeholderName(o.Name, id) {
+			if o.Name != "" && !g.NameOverride && !placeholderName(o.Name, id) {
 				g.Name = o.Name
 			}
 			if g.Discovery == "" {
@@ -120,7 +120,7 @@ func (a *App) runSync(c Config, only string) {
 					g.Name = "App " + id
 					g.Discovery = source
 				}
-				if placeholderName(g.Name, id) && o.Name != "" {
+				if placeholderName(g.Name, id) && o.Name != "" && !g.NameOverride {
 					g.Name = o.Name
 				}
 				if g.IconHash == "" && validHex(o.Icon, 40) {
@@ -198,7 +198,7 @@ func (a *App) runSync(c Config, only string) {
 			hint = &p
 		}
 		g, e := a.steam.preferredStatsWithProgress(a.ctx, c, id, old, true, hint)
-		if placeholderName(g.Name, id) && (g.Tracked || g.GameTotal > 0) {
+		if placeholderName(g.Name, id) && !g.NameOverride && (g.Tracked || g.GameTotal > 0) {
 			if name, err := a.steam.gameName(a.ctx, c, id); err == nil {
 				g.Name = name
 			}
@@ -212,7 +212,7 @@ func (a *App) runSync(c Config, only string) {
 				cur.GameTotal = g.GameTotal
 				cur.TotalKnown = true
 			}
-			if placeholderName(cur.Name, id) {
+			if !cur.NameOverride && !old.NameOverride && placeholderName(cur.Name, id) {
 				if g.Name != "" {
 					cur.Name = g.Name
 				}
@@ -231,6 +231,10 @@ func (a *App) runSync(c Config, only string) {
 			}
 		} else {
 			g.Tracked = g.Tracked || cur.Tracked
+			if cur.NameOverride || (old.NameOverride && !cur.NameOverride) || (placeholderName(g.Name, id) && !placeholderName(cur.Name, id)) {
+				g.Name = cur.Name
+			}
+			g.NameOverride = cur.NameOverride
 			g.Discovery = cur.Discovery
 			g.Hidden = cur.Hidden
 			g.EverCompleted = g.EverCompleted || cur.EverCompleted

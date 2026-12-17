@@ -175,6 +175,7 @@
                                             <input type="hidden" name="id" value="{{.ID}}">
                                             <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh this game">Refresh</button>
                                         </form>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-rename-id="{{.ID}}" data-rename-name="{{.Name}}" title="Edit name">Edit</button>
                                         <form method="post" action="/hide">
                                             <input type="hidden" name="csrf" value="{{$.CSRF}}">
                                             <input type="hidden" name="id" value="{{.ID}}">
@@ -278,12 +279,29 @@
             </div>
             <div class="drawer-section">
                 <h3>Add by App ID</h3>
-                <form method="post" action="/track" class="input-group">
+                <form method="post" action="/track">
                     <input type="hidden" name="csrf" value="{{.CSRF}}">
-                    <input class="form-control" name="id" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Steam App ID" aria-label="Steam App ID" required>
+                    <label class="form-label" for="manual-id">Steam App ID</label>
+                    <input id="manual-id" class="form-control mb-2" name="id" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Steam App ID" required>
+                    <label class="form-label" for="manual-name">Game name (optional)</label>
+                    <input id="manual-name" class="form-control mb-2" name="name" maxlength="250">
                     <button class="btn btn-primary" type="submit">Add</button>
                 </form>
             </div>
+        </dialog>
+        <dialog id="rename" class="modal-panel">
+            <div class="dialog-head">
+                <h2>Edit name</h2>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-close>Close</button>
+            </div>
+            <form method="post" action="/rename">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="id" id="rename-id">
+                <label class="form-label" for="rename-name">Game name</label>
+                <input class="form-control mb-2" id="rename-name" name="name" maxlength="250">
+                <p class="form-text">Clear the name to restore original.</p>
+                <button class="btn btn-primary" type="submit">Save</button>
+            </form>
         </dialog>
         <dialog id="import" class="modal-panel">
             <div class="dialog-head">

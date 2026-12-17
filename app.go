@@ -132,13 +132,16 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("GET /export", a.auth(a.export))
 	mux.HandleFunc("POST /diagnostics", a.auth(a.diagnostics))
 	mux.HandleFunc("POST /hide", a.auth(a.hide))
+	mux.HandleFunc("POST /rename", a.auth(a.renameGame))
 	mux.HandleFunc("POST /import", a.auth(a.importGames))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-		if !strings.HasPrefix(r.URL.Path, "/css/") && !strings.HasPrefix(r.URL.Path, "/js/") {
+		if strings.HasPrefix(r.URL.Path, "/css/") || strings.HasPrefix(r.URL.Path, "/js/") || r.URL.Path == "/timezones.json" {
+			w.Header().Set("Cache-Control", "no-cache")
+		} else {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		mux.ServeHTTP(w, r)
@@ -470,6 +473,15 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Redirect(w, r, "/?message=Game+is+hidden.+Unhide+it+from+the+Hidden+tab.", 303)
 		return
 	}
+	if name := strings.TrimSpace(r.FormValue("name")); name != "" {
+		if len([]rune(name)) > 250 {
+			a.mu.Unlock()
+			http.Error(w, "Game name is too long", 400)
+			return
+		}
+		g.Name = name
+		g.NameOverride = true
+	}
 	a.db.Games[id] = g
 	e := a.saveLocked()
 	a.mu.Unlock()
@@ -620,6 +632,44 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	a.render(w, "dashboard", d)
 }
 
+func (a *App) renameGame(w http.ResponseWriter, r *http.Request, s Session) {
+	id := strings.TrimSpace(r.FormValue("id"))
+	name := strings.TrimSpace(r.FormValue("name"))
+	if !validAppID(id) || len([]rune(name)) > 250 {
+		http.Error(w, "Invalid App ID or game name", 400)
+		return
+	}
+	a.mu.Lock()
+	g, exists := a.db.Games[id]
+	if !exists {
+		a.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	if name == "" {
+		g.NameOverride = false
+		g.Name = "App " + id
+	} else {
+		g.Name = name
+		g.NameOverride = true
+	}
+	a.db.Games[id] = g
+	err := a.saveLocked()
+	a.mu.Unlock()
+	if err != nil {
+		http.Error(w, "Could not save game name", 500)
+		return
+	}
+	if name == "" {
+		a.startSync(id)
+	}
+	view := ""
+	if g.Hidden {
+		view = "&view=hidden"
+	}
+	http.Redirect(w, r, "/?message=Game+name+saved"+view, 303)
+}
+
 func (a *App) hide(w http.ResponseWriter, r *http.Request, s Session) {
 	id := strings.TrimSpace(r.FormValue("id"))
 	if !validAppID(id) {
@@ -693,8 +743,11 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 		if g.Discovery == "" {
 			g.Discovery = "CSV import"
 		}
-		if !exists || placeholderName(g.Name, row.ID) {
+		if !g.NameOverride && (!exists || placeholderName(g.Name, row.ID)) && !placeholderName(row.Name, row.ID) {
 			g.Name = row.Name
+		}
+		if g.Name == "" {
+			g.Name = "App " + row.ID
 		}
 		if !g.Known && g.LastChecked == "" {
 			if !g.HasUnlocked() && row.MyKnown {
