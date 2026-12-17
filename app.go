@@ -41,6 +41,16 @@ type SyncState struct {
 	ZeroUnlocks         int        `json:"zero_unlocks"`
 }
 
+func (s SyncState) ProgressText() string {
+	if !s.Running {
+		return ""
+	}
+	if s.Total <= 0 {
+		return "Preparing…"
+	}
+	return fmt.Sprintf("%d / %d (%d%%)", s.Done, s.Total, 100*s.Done/s.Total)
+}
+
 type App struct {
 	update        UpdateInfo
 	pending       map[string]bool
@@ -438,7 +448,13 @@ func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 	state.Update = a.update
 	a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(state)
+	_ = json.NewEncoder(w).Encode(struct {
+		SyncState
+		ProgressText string `json:"progress_text"`
+	}{
+		SyncState:    state,
+		ProgressText: state.ProgressText(),
+	})
 }
 
 func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {

@@ -139,7 +139,7 @@
                 document.getElementById('sync-message').textContent = status.message || 'Ready to sync';
                 document.getElementById('sync-progress').max = status.total || 1;
                 document.getElementById('sync-progress').value = status.done;
-                document.getElementById('sync-count').textContent = status.total ? `${status.done} / ${status.total} (${Math.floor(100 * status.done / status.total)}%)` : 'Preparing…';
+                document.getElementById('sync-count').textContent = status.progress_text || '';
                 sync.dataset.warning = String(status.warning);
                 document.getElementById('last-sync').textContent = status.last_sync ? `Last full sync: ${status.last_sync}` : 'No full sync yet';
                 document.getElementById('full-summary').textContent = status.individual ? status.full_summary || '' : '';
@@ -178,6 +178,6 @@
             catch (_) { }
             setTimeout(poll, 3000);
         }
-        setTimeout(poll, 1500);
+        poll();
     }
 })();

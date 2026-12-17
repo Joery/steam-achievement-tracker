@@ -82,7 +82,7 @@
                 </div>
                 <div class="sync-progress">
                     <progress id="sync-progress" max="{{if .Sync.Total}}{{.Sync.Total}}{{else}}1{{end}}" value="{{.Sync.Done}}"></progress>
-                    <span id="sync-count">{{if .Sync.Running}}{{.Sync.Done}} / {{.Sync.Total}}{{end}}</span>
+                    <span id="sync-count">{{.Sync.ProgressText}}</span>
                 </div>
             </section>
             <section class="library-panel">

@@ -1310,3 +1310,63 @@ func TestInterfaceIcons(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncProgressText(t *testing.T) {
+	tests := []struct {
+		state SyncState
+		want  string
+	}{
+		{SyncState{}, ""},
+		{SyncState{Running: true}, "Preparing…"},
+		{SyncState{Running: true, Total: 1000}, "0 / 1000 (0%)"},
+		{SyncState{Running: true, Done: 500, Total: 1000}, "500 / 1000 (50%)"},
+		{SyncState{Running: true, Done: 1, Total: 3}, "1 / 3 (33%)"},
+		{SyncState{Running: true, Done: 1000, Total: 1000}, "1000 / 1000 (100%)"},
+		{SyncState{Done: 1000, Total: 1000}, ""},
+	}
+	for _, tt := range tests {
+		if got := tt.state.ProgressText(); got != tt.want {
+			t.Errorf("ProgressText(%+v) = %q, want %q", tt.state, got, tt.want)
+		}
+	}
+}
+
+func TestSyncProgressRendering(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.syncState = SyncState{Running: true, Done: 500, Total: 1000, Message: "Synchronizing"}
+	h := a.router()
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("GET %s: %d", path, w.Code)
+		}
+		return w
+	}
+	for i := 0; i < 2; i++ {
+		body := get("/").Body.String()
+		if !strings.Contains(body, `id="sync-count">500 / 1000 (50%)</span>`) || !strings.Contains(body, "</html>") {
+			t.Fatal("Sync progress missing from dashboard")
+		}
+	}
+	var response struct {
+		Running      bool   `json:"running"`
+		Done         int    `json:"done"`
+		Total        int    `json:"total"`
+		ProgressText string `json:"progress_text"`
+	}
+	if err := json.Unmarshal(get("/api/sync").Body.Bytes(), &response); err != nil || !response.Running || response.Done != 500 || response.Total != 1000 || response.ProgressText != "500 / 1000 (50%)" {
+		t.Fatalf("Invalid sync API response: %+v, %v", response, err)
+	}
+	a.syncState.Running = false
+	if err := json.Unmarshal(get("/api/sync").Body.Bytes(), &response); err != nil || response.Running || response.ProgressText != "" {
+		t.Fatalf("Progress still displayed after sync: %+v, %v", response, err)
+	}
+}
