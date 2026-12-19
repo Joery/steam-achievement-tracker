@@ -6,8 +6,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -74,7 +76,7 @@ func (a *App) runSync(c Config, only string) {
 		}
 		if next != "" {
 			c := *a.config
-			a.syncState = SyncState{Running: true, Message: "Synchronizing queued game " + a.db.Games[next].Name, LastSync: a.db.LastSync, FullSummary: a.db.LastSummary, Individual: true}
+			a.syncState = SyncState{Running: true, Message: "Syncing queued game " + a.db.Games[next].Name, LastSync: a.db.LastSync, FullSummary: a.db.LastSummary, Individual: true}
 			go a.runSync(c, next)
 		}
 		a.mu.Unlock()
@@ -297,17 +299,19 @@ func (a *App) runSync(c Config, only string) {
 		g := a.db.Games[only]
 		a.mu.Unlock()
 		if st.Errors > 0 {
-			finish(g.Name+": Achievement synchronization unavailable", true, true)
+			finish(g.Name+": Achievement sync unavailable", true, true)
 		} else {
 			finish(fmt.Sprintf("%s: %d / %d achievements", g.Name, g.MyTotal, g.GameTotal), true, false)
 		}
 		return
 	}
 	prefix := "Sync finished"
-	if st.Errors > 0 {
+	unknown := st.PersonalUnavailable + st.SupportUnknown
+	warning := st.Errors > 0 || unknown > 0
+	if warning {
 		prefix += " with warnings"
 	}
-	finish(fmt.Sprintf("%s: %d games · %d with achievements · %d without achievements · %d personal data unavailable · %d support unknown", prefix, st.Done, st.WithAchievements, st.NoAchievements, st.PersonalUnavailable, st.SupportUnknown), true, st.Errors > 0)
+	finish(fmt.Sprintf("%s: %d games · %d with achievements · %d without achievements · %d unknown", prefix, st.Done, st.WithAchievements, st.NoAchievements, unknown), true, warning)
 }
 
 func (a *App) syncSnapshot() SyncState { a.mu.Lock(); defer a.mu.Unlock(); return a.syncState }
@@ -468,4 +472,19 @@ func (a *App) nextSyncDisplayLocked(tz *time.Location, now time.Time) string {
 		return "Due now"
 	}
 	return displayTime(timestamp(due), tz)
+}
+
+var oldAchievementSummary = regexp.MustCompile(`(\d+ with achievements) \(\d+ completed, \d+ not started\)`)
+var oldUnknownSummary = regexp.MustCompile(`(\d+) personal data unavailable · (\d+) support unknown`)
+
+func shortSyncMessage(msg string) string {
+	msg = strings.ReplaceAll(msg, "Synchronization", "Sync")
+	msg = strings.ReplaceAll(msg, "synchronization", "sync")
+	msg = oldAchievementSummary.ReplaceAllString(msg, "$1")
+	return oldUnknownSummary.ReplaceAllStringFunc(msg, func(value string) string {
+		fields := oldUnknownSummary.FindStringSubmatch(value)
+		a, _ := strconv.Atoi(fields[1])
+		b, _ := strconv.Atoi(fields[2])
+		return fmt.Sprintf("%d unknown", a+b)
+	})
 }

@@ -1714,3 +1714,25 @@ func TestNextScheduledSync(t *testing.T) {
 		t.Fatal("Disabled schedule was active")
 	}
 }
+
+func TestCompactSyncSummary(t *testing.T) {
+	old := "Synchronization finished: 5 games · 2 with achievements (1 completed, 1 not started) · 1 without achievements · 1 personal data unavailable · 1 support unknown"
+	want := "Sync finished: 5 games · 2 with achievements · 1 without achievements · 2 unknown"
+	if got := shortSyncMessage(old); got != want {
+		t.Fatalf("Got %q, want %q", got, want)
+	}
+	dir := t.TempDir()
+	if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: 1, LastSummary: old}, false); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.db.LastSummary != want || a.syncState.Message != want || a.syncState.FullSummary != want {
+		t.Fatal("Saved sync summary was not normalized")
+	}
+	if got := (SyncState{PersonalUnavailable: 1, SupportUnknown: 2}).UnknownCount(); got != 3 {
+		t.Fatal(got)
+	}
+}

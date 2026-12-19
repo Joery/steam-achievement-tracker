@@ -150,7 +150,7 @@ button:focus-visible, a:focus-visible {
     justify-content: flex-end;
     align-items: flex-end;
     gap: 15px;
-    margin-bottom: 24px;
+    margin-bottom: 16px;
 }
 
 h1 {

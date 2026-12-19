@@ -127,8 +127,11 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		}
 		a.db.Games[id] = g
 	}
+	a.db.LastSummary = shortSyncMessage(a.db.LastSummary)
 	a.syncState.LastSync = a.db.LastSync
 	a.syncState.FullSummary = a.db.LastSummary
+	a.syncState.Message = a.db.LastSummary
+	a.syncState.Warning = strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
 	a.templates = template.Must(template.ParseFS(webFS, "web/*.html"))
 	return a, nil
 }
@@ -951,3 +954,5 @@ func (f FormPage) Intervals() []IntervalOption {
 	}
 	return out
 }
+
+func (s SyncState) UnknownCount() int { return s.PersonalUnavailable + s.SupportUnknown }

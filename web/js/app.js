@@ -142,6 +142,7 @@
                     return;
                 const status = await response.json();
                 sync.dataset.running = String(status.running);
+                document.getElementById('sync-button').disabled = status.running;
                 document.getElementById('sync-message').textContent = status.message || 'Ready to sync';
                 document.getElementById('sync-progress').max = status.total || 1;
                 document.getElementById('sync-progress').value = status.done;
@@ -154,8 +155,7 @@
                 document.getElementById('sync-good').textContent = `${status.with_achievements} with achievements`;
                 document.getElementById('sync-zero').textContent = `${status.zero_unlocks} not started`;
                 document.getElementById('sync-no').textContent = `${status.no_achievements} without achievements`;
-                document.getElementById('sync-unavailable').textContent = `${status.personal_unavailable} personal data unavailable`;
-                document.getElementById('sync-unknown').textContent = `${status.support_unknown} support unknown`;
+                document.getElementById('sync-unknown').textContent = `${status.personal_unavailable + status.support_unknown} unknown`;
                 const notice = document.getElementById('release-notice');
                 const update = status.update;
                 if (notice && update) {

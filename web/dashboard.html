@@ -40,7 +40,7 @@
                 <div class="toolbar">
                     <form method="post" action="/sync">
                         <input type="hidden" name="csrf" value="{{.CSRF}}">
-                        <button class="btn btn-outline-secondary" type="submit" {{if .Sync.Running}}disabled{{end}}>{{template "icon" "arrow-clockwise"}} Sync</button>
+                        <button id="sync-button" class="btn btn-outline-secondary" type="submit" {{if .Sync.Running}}disabled{{end}}>{{template "icon" "arrow-clockwise"}} Sync</button>
                     </form>
                     <button class="btn btn-outline-secondary" type="button" data-open="stats">{{template "icon" "bar-chart"}} Stats</button>
                     <button class="btn btn-primary" type="button" data-open="add">{{template "icon" "plus-lg"}} Add</button>
@@ -82,8 +82,7 @@
                         <span id="sync-good">{{.Sync.WithAchievements}} with achievements</span>
                         <span id="sync-zero">{{.Sync.ZeroUnlocks}} not started</span>
                         <span id="sync-no">{{.Sync.NoAchievements}} without achievements</span>
-                        <span id="sync-unavailable">{{.Sync.PersonalUnavailable}} personal data unavailable</span>
-                        <span id="sync-unknown">{{.Sync.SupportUnknown}} support unknown</span>
+                        <span id="sync-unknown">{{.Sync.UnknownCount}} unknown</span>
                     </div>
                 </div>
                 <div class="sync-progress">
