@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -164,4 +167,80 @@ func (s *SteamClient) fetchIcon(ctx context.Context, dir, id, hash string, prefe
 		return "", fmt.Errorf("Community icon unavailable: %w", err)
 	}
 	return "", errors.New("Community icon unavailable")
+}
+
+func avatarURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "steamcdn-a.akamaihd.net" || host == "avatars.steamstatic.com" || strings.HasSuffix(host, ".steamstatic.com")
+}
+
+func avatarKey(p steamProfile) string {
+	if validHex(p.AvatarHash, 40) {
+		return strings.ToLower(p.AvatarHash)
+	}
+	raw := p.AvatarMedium
+	if raw == "" {
+		raw = p.Avatar
+	}
+	if raw == "" {
+		raw = p.AvatarFull
+	}
+	if raw == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(digest[:])
+}
+
+func (a *App) refreshProfile(c Config) {
+	a.profileMu.Lock()
+	defer a.profileMu.Unlock()
+	ctx, cancel := context.WithTimeout(a.ctx, 25*time.Second)
+	defer cancel()
+	p, err := a.steam.profile(ctx, c)
+	if err != nil {
+		return
+	}
+	key := avatarKey(p)
+	path := filepath.Join(a.dir, "avatar.jpg")
+	a.mu.Lock()
+	changed := false
+	if p.Name != "" && a.db.ProfileName != p.Name {
+		a.db.ProfileName = p.Name
+		changed = true
+	}
+	if p.Created > 0 && p.Created <= time.Now().Unix() {
+		created := timestamp(time.Unix(p.Created, 0))
+		if a.db.AccountCreated != created {
+			a.db.AccountCreated = created
+			changed = true
+		}
+	}
+	cached := key != "" && a.db.AvatarHash == key && validCachedIcon(path)
+	a.mu.Unlock()
+	downloaded := false
+	if !cached && key != "" {
+		for _, address := range []string{p.AvatarMedium, p.Avatar, p.AvatarFull} {
+			if avatarURL(address) && a.steam.downloadSquare(ctx, address, path) == nil {
+				downloaded = true
+				break
+			}
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if downloaded {
+		a.db.AvatarHash = key
+		changed = true
+	}
+	if changed {
+		a.artworkRevision++
+		if err := a.saveLocked(); err != nil {
+			log.Print("Profile checkpoint failed: ", err)
+		}
+	}
 }

@@ -71,6 +71,7 @@ func (a *App) runSync(c Config, only string) {
 		a.mu.Unlock()
 	}
 	if only == "" {
+		a.refreshProfile(c)
 		owned, e := a.steam.owned(a.ctx, c)
 		if e != nil {
 			finish("Library sync failed: "+e.Error(), false, true)

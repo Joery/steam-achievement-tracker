@@ -62,10 +62,13 @@ type Game struct {
 }
 
 type Database struct {
-	LastSummary string          `json:"last_summary,omitempty"`
-	Version     int             `json:"schema_version"`
-	Games       map[string]Game `json:"games"`
-	LastSync    string          `json:"last_sync,omitempty"`
+	LastSummary    string          `json:"last_summary,omitempty"`
+	Version        int             `json:"schema_version"`
+	Games          map[string]Game `json:"games"`
+	LastSync       string          `json:"last_sync,omitempty"`
+	AccountCreated string          `json:"account_created,omitempty"`
+	ProfileName    string          `json:"profile_name,omitempty"`
+	AvatarHash     string          `json:"avatar_hash,omitempty"`
 }
 
 type YearStat struct {

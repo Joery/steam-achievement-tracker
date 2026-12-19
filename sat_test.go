@@ -1501,3 +1501,56 @@ func TestIconCommunityHashAndSquareCache(t *testing.T) {
 		t.Fatalf("Old banner not invalidated: %v", err)
 	}
 }
+
+func TestProfileCacheAndPrivateCreationFallback(t *testing.T) {
+	dir := t.TempDir()
+	hash := strings.Repeat("b", 40)
+	square := testJPEG(t, 64, 64)
+	var omit atomic.Bool
+	var avatarCalls int
+	s := &SteamClient{base: "https://api.steampowered.com", client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.steampowered.com" {
+			creation := `,"timecreated":1546300800`
+			if omit.Load() {
+				creation = ""
+			}
+			return testResponse(r, 200, []byte(fmt.Sprintf(`{"response":{"players":[{"steamid":"76561198000000000","personaname":"Test Account","avatarhash":"%s","avatarmedium":"https://avatars.steamstatic.com/%s_medium.jpg"%s}]}}`, hash, hash, creation))), nil
+		}
+		if r.URL.Host != "avatars.steamstatic.com" || r.URL.RawQuery != "" {
+			t.Errorf("Unexpected avatar request: %s", r.URL.Host)
+		}
+		avatarCalls++
+		return testResponse(r, 200, square), nil
+	})}}
+	a, err := newApp(context.Background(), dir, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
+	a.refreshProfile(*a.config)
+	if a.db.ProfileName != "Test Account" || a.db.AccountCreated != "2019-01-01T00:00:00Z" || a.db.AvatarHash != hash || !validCachedIcon(filepath.Join(dir, "avatar.jpg")) || avatarCalls != 1 {
+		t.Fatalf("Profile: %+v", a.db)
+	}
+	omit.Store(true)
+	a.refreshProfile(*a.config)
+	if a.db.AccountCreated != "2019-01-01T00:00:00Z" || avatarCalls != 1 {
+		t.Fatal("Cached creation/avatar should survive omitted private fields")
+	}
+	if avatarURL("http://avatars.steamstatic.com/a.jpg") || avatarURL("https://steamstatic.com.evil.example/a.jpg") || avatarURL("https://localhost/a.jpg") {
+		t.Fatal("Unsafe avatar URL accepted")
+	}
+	h := a.router()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/avatar.jpg", nil))
+	if w.Code != 303 {
+		t.Fatal("Private avatar served anonymously", w.Code)
+	}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	r := httptest.NewRequest("GET", "/avatar.jpg", nil)
+	r.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatal("Avatar not served", w.Code)
+	}
+}

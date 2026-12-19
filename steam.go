@@ -258,23 +258,38 @@ func (s *SteamClient) resolve(ctx context.Context, key, input string) (string, s
 			return "", "", errors.New("Invalid Steam profile URL")
 		}
 	}
-	var r struct {
+	player, err := s.profile(ctx, Config{SteamID: id, APIKey: key})
+	if err != nil {
+		return "", "", err
+	}
+	return id, player.Name, nil
+}
+
+type steamProfile struct {
+	ID           string `json:"steamid"`
+	Name         string `json:"personaname"`
+	Avatar       string `json:"avatar"`
+	AvatarMedium string `json:"avatarmedium"`
+	AvatarFull   string `json:"avatarfull"`
+	AvatarHash   string `json:"avatarhash"`
+	Created      int64  `json:"timecreated"`
+}
+
+func (s *SteamClient) profile(ctx context.Context, c Config) (steamProfile, error) {
+	var result struct {
 		Response struct {
-			Players []struct {
-				ID   string `json:"steamid"`
-				Name string `json:"personaname"`
-			} `json:"players"`
+			Players []steamProfile `json:"players"`
 		} `json:"response"`
 	}
-	if e := s.get(ctx, "/ISteamUser/GetPlayerSummaries/v2/", url.Values{"key": {key}, "steamids": {id}}, &r); e != nil {
-		return "", "", e
+	if err := s.get(ctx, "/ISteamUser/GetPlayerSummaries/v2/", url.Values{"key": {c.APIKey}, "steamids": {c.SteamID}}, &result); err != nil {
+		return steamProfile{}, err
 	}
-	for _, p := range r.Response.Players {
-		if p.ID == id {
-			return id, p.Name, nil
+	for _, p := range result.Response.Players {
+		if p.ID == c.SteamID {
+			return p, nil
 		}
 	}
-	return "", "", errors.New("Steam account not found")
+	return steamProfile{}, errors.New("Steam account not found")
 }
 
 type playerAchievement struct {

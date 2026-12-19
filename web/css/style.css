@@ -131,6 +131,9 @@ button:focus-visible, a:focus-visible {
 }
 
 .account {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     font-size: .85rem;
     margin-right: 8px;
     text-decoration: none;
@@ -795,4 +798,12 @@ h1 {
     font-size: 11px;
     color: var(--sat-muted);
     margin-top: 2px;
+}
+
+.account-avatar {
+    width: 28px;
+    height: 28px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 1px solid var(--sat-border);
 }

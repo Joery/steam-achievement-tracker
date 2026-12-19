@@ -17,7 +17,12 @@
                     <span>Steam Achievement Tracker</span>
                 </a>
                 <nav class="header-actions">
-                    <a href="https://steamcommunity.com/profiles/{{.SteamID}}/" target="_blank" rel="noopener noreferrer" class="account">{{.SteamName}}</a>
+                    <a href="https://steamcommunity.com/profiles/{{.SteamID}}/" target="_blank" rel="noopener noreferrer" class="account">
+                        {{if .HasAvatar}}
+                        <img class="account-avatar" src="/avatar.jpg?v={{.AvatarHash}}" alt="" width="28" height="28">
+                        {{end}}
+                        <span>{{.SteamName}}</span>
+                    </a>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="theme-toggle" title="Light mode" aria-label="Light mode">
                         <span class="theme-icon-light">{{template "icon" "sun"}}</span>
                         <span class="theme-icon-dark">{{template "icon" "moon-stars"}}</span>

@@ -71,6 +71,7 @@ type App struct {
 	templates       *template.Template
 	syncState       SyncState
 	artworkRevision uint64
+	profileMu       sync.Mutex
 }
 
 func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
@@ -159,6 +160,7 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /sync", a.auth(a.refresh))
 	mux.HandleFunc("POST /track", a.auth(a.track))
 	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
+	mux.HandleFunc("GET /avatar.jpg", a.auth(a.serveAvatar))
 	mux.HandleFunc("POST /refresh-icon", a.auth(a.refreshIcon))
 	mux.HandleFunc("GET /export", a.auth(a.export))
 	mux.HandleFunc("POST /diagnostics", a.auth(a.diagnostics))
@@ -217,10 +219,14 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.
 func (a *App) render(w http.ResponseWriter, name string, data any) {
 	a.mu.Lock()
 	update := a.update
+	profileName := a.db.ProfileName
 	a.mu.Unlock()
 	switch page := data.(type) {
 	case FormPage:
 		page.Update = update
+		if page.Settings && profileName != "" {
+			page.SteamName = profileName
+		}
 		data = page
 	case Dashboard:
 		page.Update = update
@@ -567,12 +573,14 @@ type Dashboard struct {
 	HasSetData                                           bool
 	Completed, Recomplete, InProgress, Unknown           int
 	Sync                                                 SyncState
+	AvatarHash                                           string
+	HasAvatar                                            bool
 }
 
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
 	c := *a.config
-	db := Database{Version: 1, Games: map[string]Game{}, LastSync: a.db.LastSync}
+	db := Database{Version: 1, Games: map[string]Game{}, LastSync: a.db.LastSync, AccountCreated: a.db.AccountCreated, ProfileName: a.db.ProfileName, AvatarHash: a.db.AvatarHash}
 	for id, g := range a.db.Games {
 		db.Games[id] = g
 	}
@@ -584,7 +592,11 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	if e != nil {
 		tz = time.UTC
 	}
-	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: displayTime(db.LastSync, tz), Sync: state, Message: r.URL.Query().Get("message")}
+	name := db.ProfileName
+	if name == "" {
+		name = c.SteamName
+	}
+	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: name, Version: version, LastSync: displayTime(db.LastSync, tz), Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
 	d.Years, d.Undated = annualStats(db, tz)
 	for _, y := range d.Years {
 		d.YearGames += y.Games
@@ -863,4 +875,14 @@ func (a *App) refreshIcon(w http.ResponseWriter, r *http.Request, s Session) {
 		view = "&view=hidden"
 	}
 	http.Redirect(w, r, "/?message=Icon+refresh+queued"+view, 303)
+}
+
+func (a *App) serveAvatar(w http.ResponseWriter, r *http.Request, s Session) {
+	path := filepath.Join(a.dir, "avatar.jpg")
+	if !validCachedIcon(path) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeFile(w, r, path)
 }
