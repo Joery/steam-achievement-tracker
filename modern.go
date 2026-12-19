@@ -231,9 +231,6 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 	for _, sg := range old.Sets {
 		previous[sg.ID] = sg
 	}
-	officialKnown := true
-	officialComplete := true
-	eligible := 0
 	for id, n := range groupCount {
 		sg := groups[id]
 		set := AchievementSet{ID: strconv.FormatUint(uint64(id), 10), Name: sg.Name, Base: id == base, Unlocked: groupGot[id], Total: n}
@@ -259,7 +256,10 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 				continue
 			}
 			if found {
-				officialKnown = false
+				set.OfficialComplete = nil
+				set.Eligible = nil
+				set.OfficialCompletedAt = ""
+				break
 			}
 			found = true
 			set.OfficialComplete = p.Complete
@@ -267,19 +267,6 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 			if p.Time > 0 {
 				set.OfficialCompletedAt = timestamp(time.Unix(p.Time, 0))
 			}
-			if p.Eligible == nil {
-				officialKnown = false
-			} else if *p.Eligible {
-				eligible++
-				if p.Complete == nil {
-					officialKnown = false
-				} else if !*p.Complete {
-					officialComplete = false
-				}
-			}
-		}
-		if !found {
-			officialKnown = false
 		}
 		g.Sets = append(g.Sets, set)
 	}
@@ -289,9 +276,7 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 		}
 		return g.Sets[i].ID < g.Sets[j].ID
 	})
-	if officialKnown && eligible > 0 {
-		g.SteamComplete = &officialComplete
-	}
+	g.SteamComplete, _ = steamCompletion(g.Sets)
 	return g, nil
 }
 

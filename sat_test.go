@@ -1407,3 +1407,29 @@ func TestDashboardFilterCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestSteamCompletionAnyRecognizedSet(t *testing.T) {
+	yes, no := true, false
+	tests := []struct {
+		label string
+		sets  []AchievementSet
+		want  *bool
+		count string
+	}{
+		{"Base complete, eligible DLC incomplete", []AchievementSet{{Base: true, OfficialComplete: &yes}, {Eligible: &yes, OfficialComplete: &no}}, &yes, "1/2 sets"},
+		{"DLC complete, base incomplete", []AchievementSet{{Base: true, OfficialComplete: &no}, {OfficialComplete: &yes}}, &yes, "1/2 sets"},
+		{"All incomplete", []AchievementSet{{OfficialComplete: &no}, {OfficialComplete: &no}}, &no, "0/2 sets"},
+		{"Single complete", []AchievementSet{{OfficialComplete: &yes}}, &yes, "1/1 set"},
+		{"Missing flag", []AchievementSet{{OfficialComplete: &no}, {}}, nil, "—/2 sets"},
+		{"Partial recognition", []AchievementSet{{OfficialComplete: &yes}, {}}, &yes, "1+/2 sets"},
+		{"No set data", nil, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.label, func(t *testing.T) {
+			got, count := steamCompletion(tt.sets)
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) || count != tt.count {
+				t.Fatalf("status=%v count=%q, want %v %q", got, count, tt.want, tt.count)
+			}
+		})
+	}
+}

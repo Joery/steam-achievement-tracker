@@ -96,6 +96,12 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	if a.db.Games == nil {
 		a.db.Games = map[string]Game{}
 	}
+	for id, g := range a.db.Games {
+		if len(g.Sets) > 0 && !g.SetsStale {
+			g.SteamComplete, _ = steamCompletion(g.Sets)
+			a.db.Games[id] = g
+		}
+	}
 	a.syncState.LastSync = a.db.LastSync
 	a.syncState.FullSummary = a.db.LastSummary
 	a.templates = template.Must(template.ParseFS(webFS, "web/*.html"))
@@ -525,6 +531,7 @@ type GameRow struct {
 	ID, Date, StatusLabel, StatusClass, SteamStatus string
 	Percentage                                      int
 	HasIcon                                         bool
+	SteamStatusClass, CompletedSets                 string
 }
 
 type SuggestionGroup struct {
@@ -576,16 +583,27 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		case "In progress":
 			cl = "primary"
 		}
-		steamStatus := "Unknown"
-		if g.SteamComplete != nil {
-			if *g.SteamComplete {
-				steamStatus = "Completed"
+		steamStatus, steamClass := "Unknown", "unknown"
+		official, completedSets := steamCompletion(g.Sets)
+		if g.SetsStale {
+			official = nil
+			completedSets = ""
+		}
+		if len(g.Sets) == 0 {
+			official = g.SteamComplete
+		}
+		if official != nil {
+			if *official {
+				steamStatus, steamClass = "Completed", "complete"
 			} else {
-				steamStatus = "Incomplete"
+				steamStatus, steamClass = "Incomplete", "incomplete"
 			}
 		}
+		if len(g.Sets) < 2 {
+			completedSets = ""
+		}
 		_, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg"))
-		row := GameRow{Game: g, ID: id, Date: displayDate(g.LastAchievement, tz), SortDate: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, Percentage: g.Percent(), HasIcon: e == nil}
+		row := GameRow{Game: g, ID: id, Date: displayDate(g.LastAchievement, tz), SortDate: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, SteamStatusClass: steamClass, CompletedSets: completedSets, Percentage: g.Percent(), HasIcon: e == nil}
 		for _, set := range g.Sets {
 			row.SetRows = append(row.SetRows, SetRow{set, displayDate(set.LastCompleted, tz)})
 		}

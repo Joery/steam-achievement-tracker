@@ -170,7 +170,12 @@
                                 <td>
                                     <span class="status-pill {{.StatusClass}}">{{.StatusLabel}}</span>
                                 </td>
-                                <td class="muted steam-status">{{.SteamStatus}}</td>
+                                <td class="steam-status">
+                                    <span class="steam-{{.SteamStatusClass}}">{{.SteamStatus}}</span>
+                                    {{if .CompletedSets}}
+                                    <small class="steam-set-count">{{.CompletedSets}}</small>
+                                    {{end}}
+                                </td>
                                 <td class="mono date-cell">{{.Date}}</td>
                                 <td class="text-end">
                                     <div class="row-actions">

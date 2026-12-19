@@ -8,6 +8,7 @@
     --sat-hover: #f2f6fb;
     --sat-brand: #12253e;
     --sat-green: #137447;
+    --sat-red: #b32636;
     --sat-amber: #8e5c00;
     --sat-blue: #245ab0;
     --sat-green-bg: #e1f3e8;
@@ -26,6 +27,7 @@
     --sat-hover: #202b3b;
     --sat-brand: #20334c;
     --sat-green: #78e0a9;
+    --sat-red: #ff909c;
     --sat-amber: #ffd27a;
     --sat-blue: #91b9ff;
     --sat-green-bg: #183b2c;
@@ -772,4 +774,25 @@ h1 {
 
 .github-link {
     white-space: nowrap;
+}
+
+.steam-complete {
+    color: var(--sat-green);
+    font-weight: 600;
+}
+
+.steam-incomplete {
+    color: var(--sat-red);
+    font-weight: 600;
+}
+
+.steam-unknown {
+    color: var(--sat-muted);
+}
+
+.steam-set-count {
+    display: block;
+    font-size: 11px;
+    color: var(--sat-muted);
+    margin-top: 2px;
 }

@@ -324,3 +324,39 @@ func prepareDataDir(dir string) error {
 	}
 	return nil
 }
+
+func steamCompletion(sets []AchievementSet) (*bool, string) {
+	if len(sets) == 0 {
+		return nil, ""
+	}
+	completed, known := 0, 0
+	for _, set := range sets {
+		if set.OfficialComplete != nil {
+			known++
+			if *set.OfficialComplete {
+				completed++
+			}
+		}
+	}
+	noun := "sets"
+	if len(sets) == 1 {
+		noun = "set"
+	}
+	count := fmt.Sprintf("%d/%d %s", completed, len(sets), noun)
+	if known < len(sets) {
+		if completed > 0 {
+			count = fmt.Sprintf("%d+/%d %s", completed, len(sets), noun)
+		} else {
+			count = fmt.Sprintf("—/%d %s", len(sets), noun)
+		}
+	}
+	if completed > 0 {
+		value := true
+		return &value, count
+	}
+	if known == len(sets) {
+		value := false
+		return &value, count
+	}
+	return nil, count
+}
