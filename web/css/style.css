@@ -833,3 +833,13 @@ h1 {
     padding: 3px 0;
     font-weight: 400;
 }
+
+.update-current {
+    color: var(--sat-green);
+    font-weight: 600;
+}
+
+.update-available, .update-available:hover {
+    color: var(--sat-amber);
+    font-weight: 600;
+}

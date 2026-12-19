@@ -12,7 +12,7 @@
 
 {{define "footer"}}
     <footer class="page-footer">
-        <div class="footer-line">Steam Achievement Tracker (SAT) v{{.Version}} · {{template "github-link"}}<span id="release-notice">{{if .Update.Available}} · <a href="https://github.com/Joery/steam-achievement-tracker/releases" target="_blank" rel="noopener noreferrer">Version {{.Update.Latest}} available</a>{{else if and .Update.Checked (not .Update.Error)}} · Up to date{{end}}</span></div>
+        <div class="footer-line">Steam Achievement Tracker (SAT) v{{.Version}} · {{template "github-link"}}<span id="release-notice">{{if .Update.Available}} · <a href="{{.Update.ReleaseLink}}" target="_blank" rel="noopener noreferrer" class="update-available">Version {{.Update.Latest}} available</a>{{else if and .Update.Checked (not .Update.Error)}} · <span class="update-current">Up to date</span>{{end}}</span></div>
         <div class="affiliation">Not affiliated with Valve or Steam.</div>
     </footer>
 {{end}}

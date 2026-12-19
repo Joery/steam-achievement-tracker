@@ -1776,3 +1776,111 @@ func TestEarliestAchievementDate(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseLinksAndFooter(t *testing.T) {
+	tests := []struct {
+		channel, body, tag string
+	}{
+		{"latest", `{"tag_name":"v1.0.0"}`, "v1.0.0"},
+		{"beta", `[{"tag_name":"v1.0.0-beta.1","prerelease":true},{"tag_name":"0.4.1"}]`, "v1.0.0-beta.1"},
+		{"beta", `[{"tag_name":"v1.0.0-beta.1","prerelease":true},{"tag_name":"1.0.0"}]`, "1.0.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.channel+"_"+tt.tag, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, tt.body)
+			}))
+			defer server.Close()
+			u := checkRelease(context.Background(), server.Client(), server.URL+"/releases", "0.3.1", tt.channel)
+			if u.Error || !u.Available || u.ReleaseLink() != releasePage+"/tag/"+tt.tag {
+				t.Fatal(u)
+			}
+		})
+	}
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	get := func(path string, authenticated bool) string {
+		req := httptest.NewRequest("GET", path, nil)
+		if authenticated {
+			req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("GET %s: %d", path, w.Code)
+		}
+		return w.Body.String()
+	}
+	a.update = UpdateInfo{Latest: version, Checked: "2026-01-01T00:00:00Z"}
+	check := func(body string) {
+		t.Helper()
+		for _, want := range []string{`class="update-current">Up to date`, `/img/favicon.svg`, "Not affiliated with Valve or Steam.", "</html>"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("Missing %q", want)
+			}
+		}
+	}
+	check(get("/setup", false))
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	check(get("/login", false))
+	check(get("/settings", true))
+	check(get("/", true))
+	a.update = UpdateInfo{Latest: "1.0.0", Available: true, Checked: "2026-01-01T00:00:00Z", URL: releasePage + "/tag/v1.0.0"}
+	if body := get("/", true); !strings.Contains(body, releasePage+"/tag/v1.0.0") || !strings.Contains(body, `class="update-available">Version 1.0.0 available`) {
+		t.Fatal("Missing available release link")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/img/favicon.svg", nil))
+	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "image/svg+xml") {
+		t.Fatal("Favicon unavailable", w.Code)
+	}
+}
+
+func TestDashboardScheduleArtworkAndStats(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.db.AccountCreated = "2024-01-01"
+	a.db.LastSync = "2026-01-01T00:00:00Z"
+	a.db.AvatarHash = strings.Repeat("a", 40)
+	if err := os.WriteFile(filepath.Join(a.dir, "avatar.jpg"), testJPEG(t, 64, 64), 0600); err != nil {
+		t.Fatal(err)
+	}
+	yes, no := true, false
+	a.db.Games["101"] = Game{Name: "Base completed", Tracked: true, Known: true, MyTotal: 1, GameTotal: 2, Sets: []AchievementSet{
+		{ID: "0", Base: true, Name: "Base game", Unlocked: 1, Total: 1, OfficialComplete: &yes, LastCompleted: "2025-01-01"},
+		{ID: "1", Name: "DLC", Total: 1, OfficialComplete: &no},
+	}}
+	a.db.Games["102"] = Game{Name: "Incomplete", Tracked: true, Known: true, GameTotal: 1, Sets: []AchievementSet{
+		{ID: "0", Base: true, Total: 1, OfficialComplete: &no},
+	}}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, req)
+	body := w.Body.String()
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	for _, want := range []string{
+		`class="steam-complete">Completed`, `1/2 sets`, `class="steam-incomplete">Incomplete`,
+		`Base game: 1/1 · 01/01/2025`, `class="empty-year"`, `>2024</th>`,
+		`id="next-sync">Next scheduled sync:`, `class="account-avatar"`, `action="/refresh-icon"`, `</html>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"0/1 set", "1/1 set", "1 achievement sets"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("Redundant single-set label: %q", unwanted)
+		}
+	}
+}

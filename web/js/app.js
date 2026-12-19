@@ -161,13 +161,17 @@
                 if (notice && update) {
                     if (update.available) {
                         const link = document.createElement('a');
-                        link.href = 'https://github.com/Joery/steam-achievement-tracker/releases';
+                        link.href = update.release_url || 'https://github.com/Joery/steam-achievement-tracker/releases';
+                        link.className = 'update-available';
                         link.target = '_blank';
                         link.rel = 'noopener noreferrer';
                         link.textContent = `Version ${update.latest} available`;
                         notice.replaceChildren(' · ', link);
                     } else if (update.checked && !update.error) {
-                        notice.textContent = ' · Up to date';
+                        const current = document.createElement('span');
+                        current.className = 'update-current';
+                        current.textContent = 'Up to date';
+                        notice.replaceChildren(' · ', current);
                     } else {
                         notice.textContent = '';
                     }

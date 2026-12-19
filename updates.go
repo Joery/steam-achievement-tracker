@@ -21,6 +21,7 @@ type UpdateInfo struct {
 	Available bool   `json:"available"`
 	Checked   string `json:"checked"`
 	Error     bool   `json:"error"`
+	URL       string `json:"release_url,omitempty"`
 }
 
 var releaseVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z]+([.-][0-9A-Za-z]+)*))?$`)
@@ -159,7 +160,7 @@ func checkRelease(ctx context.Context, client *http.Client, endpoint, current, c
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	var latest string
+	var latest, latestTag string
 	switch channel {
 	case "latest":
 		var r githubRelease
@@ -171,6 +172,7 @@ func checkRelease(ctx context.Context, client *http.Client, endpoint, current, c
 			return u
 		}
 		latest = strings.TrimPrefix(r.Tag, "v")
+		latestTag = r.Tag
 	case "beta":
 		const pageSize = 100
 		for page := 1; ; page++ {
@@ -190,6 +192,7 @@ func checkRelease(ctx context.Context, client *http.Client, endpoint, current, c
 				tag := strings.TrimPrefix(r.Tag, "v")
 				if latest == "" || newerVersion(tag, latest) {
 					latest = tag
+					latestTag = r.Tag
 				}
 			}
 			if len(releases) < pageSize {
@@ -203,6 +206,7 @@ func checkRelease(ctx context.Context, client *http.Client, endpoint, current, c
 		return u
 	}
 	u.Latest = latest
+	u.URL = releasePage + "/tag/" + latestTag
 	u.Available = newerVersion(latest, current)
 	u.Error = false
 	return u
@@ -235,4 +239,11 @@ func (a *App) updateSchedule() {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (u UpdateInfo) ReleaseLink() string {
+	if u.URL != "" {
+		return u.URL
+	}
+	return releasePage
 }
