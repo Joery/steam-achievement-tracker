@@ -12,6 +12,7 @@ Self-hosted Steam Achievement Tracker (SAT) written in Go and deployable with Do
 - CSV import and export with duplicate App ID validation.
 - Achievement set tracking, including DLC achievements when available.
 - Hide and unhide games.
+- Encrypted Steam API key storage.
 
 ## Getting Started
 

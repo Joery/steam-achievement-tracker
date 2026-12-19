@@ -12,7 +12,7 @@ import (
 	_ "time/tzdata"
 )
 
-var version = "0.4.0"
+var version = "0.4.1"
 var releaseChannel string
 
 func main() {
