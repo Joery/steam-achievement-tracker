@@ -118,15 +118,15 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
 		}
 		add("Unlock dates", msg, g.LastAchievement != "" || g.MyTotal == 0)
 		add("Achievement sets", fmt.Sprintf("%d validated groups", len(g.Sets)), modernOK && len(g.Sets) > 0)
-		add("Steam completion status", func() string {
-			if !modernOK || g.SteamComplete == nil {
-				return "Not available"
+		official, _ := g.OfficialStatus()
+		status := "Not available"
+		if modernOK && official != nil {
+			status = "Incomplete"
+			if *official {
+				status = "Completed"
 			}
-			if *g.SteamComplete {
-				return "Completed"
-			}
-			return "Incomplete"
-		}(), modernOK && g.SteamComplete != nil)
+		}
+		add("Steam completion status", status, modernOK && official != nil)
 	} else {
 		add("Personal access", "Steam did not return usable personal achievements for this game. Try a known played game.", false)
 	}

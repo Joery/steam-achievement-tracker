@@ -27,7 +27,7 @@ import (
 
 func TestPersistence(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "games.json")
-	d := Database{Version: 1, Games: map[string]Game{"123": {Name: "Original"}}}
+	d := Database{Version: databaseSchema, Games: map[string]Game{"123": {Name: "Original"}}}
 	if e := writeJSON(p, d, true); e != nil {
 		t.Fatal(e)
 	}
@@ -487,7 +487,8 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
 	old := Game{Name: "Example", Tracked: true, EverCompleted: true, LastCompleted: "2025-01-01"}
 	g, e := s.preferredStats(context.Background(), c, "123", old, true)
-	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || g.SteamComplete == nil || !*g.SteamComplete || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2025-01-01T00:00:00Z" || legacyCalls.Load() != 0 {
+	official, _ := g.OfficialStatus()
+	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || official == nil || !*official || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2025-01-01T00:00:00Z" || legacyCalls.Load() != 0 {
 		t.Fatalf("Modern: %+v %v", g, e)
 	}
 	stage.Store(1)
@@ -1141,7 +1142,7 @@ func TestHistoryDiscoveryAndManualMetadata(t *testing.T) {
 	}
 	a.syncState = SyncState{Running: true}
 	a.runSync(*a.config, "")
-	if st := a.syncSnapshot(); st.Done != 2 || st.Completed != 2 || st.Errors != 0 {
+	if st := a.syncSnapshot(); st.Done != 2 || st.WithAchievements != 2 || st.Errors != 0 {
 		t.Fatalf("Bad summary: %+v", st)
 	}
 	if g := a.db.Games["380"]; g.Name != "Half-Life 2: Episode One" || g.Discovery != "play history" || !g.Complete() || !g.Tracked {
@@ -1418,7 +1419,7 @@ func TestSteamCompletionAnyRecognizedSet(t *testing.T) {
 		want  *bool
 		count string
 	}{
-		{"Base complete, eligible DLC incomplete", []AchievementSet{{Base: true, OfficialComplete: &yes}, {Eligible: &yes, OfficialComplete: &no}}, &yes, "1/2 sets"},
+		{"Base complete, DLC incomplete", []AchievementSet{{Base: true, OfficialComplete: &yes}, {OfficialComplete: &no}}, &yes, "1/2 sets"},
 		{"DLC complete, base incomplete", []AchievementSet{{Base: true, OfficialComplete: &no}, {OfficialComplete: &yes}}, &yes, "1/2 sets"},
 		{"All incomplete", []AchievementSet{{OfficialComplete: &no}, {OfficialComplete: &no}}, &no, "0/2 sets"},
 		{"Single complete", []AchievementSet{{OfficialComplete: &yes}}, &yes, "1/1 set"},
@@ -1526,10 +1527,14 @@ func TestProfileCacheAndPrivateCreationFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC"}
+	a.config = &Config{Version: 1, SteamID: "76561198000000000", TimeZone: "UTC", APIKey: strings.Repeat("a", 32), PasswordHash: strings.Repeat("b", 64), PasswordSalt: strings.Repeat("c", 64)}
 	a.refreshProfile(*a.config)
-	if a.db.ProfileName != "Test Account" || a.db.AccountCreated != "2019-01-01T00:00:00Z" || a.db.AvatarHash != hash || !validCachedIcon(filepath.Join(dir, "avatar.jpg")) || avatarCalls != 1 {
+	if a.config.SteamName != "Test Account" || a.db.AccountCreated != "2019-01-01T00:00:00Z" || a.db.AvatarHash != hash || !validCachedIcon(filepath.Join(dir, "avatar.jpg")) || avatarCalls != 1 {
 		t.Fatalf("Profile: %+v", a.db)
+	}
+	var persisted Config
+	if err := readJSON(filepath.Join(dir, "config.json"), &persisted); err != nil || persisted.SteamName != "Test Account" {
+		t.Fatal("Profile name was not persisted", err)
 	}
 	omit.Store(true)
 	a.refreshProfile(*a.config)
@@ -1882,5 +1887,128 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("Redundant single-set label: %q", unwanted)
 		}
+	}
+}
+
+func TestDatabaseSchemaMigration(t *testing.T) {
+	dir := t.TempDir()
+	c := Config{Version: 1, SteamID: "76561198000000000", SteamName: "Old account name", APIKey: strings.Repeat("a", 32), PasswordHash: strings.Repeat("b", 64), PasswordSalt: strings.Repeat("c", 64), TimeZone: "Europe/Amsterdam"}
+	if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
+		t.Fatal(err)
+	}
+	const rawDB = `{
+		"schema_version": 1,
+		"last_sync": "2026-01-01T00:00:00Z",
+		"last_summary": "Sync finished with warnings: 4 games · 3 with achievements (1 completed, 1 not started) · 0 without achievements · 1 unknown",
+		"account_created": "2020-01-01T00:00:00Z",
+		"profile_name": "Updated account name",
+		"games": {
+			"101": {"name":"Hidden historical game","name_override":true,"discovery":"manual","my_total":2,"game_total":3,"counts_known":true,"unlocked_known":true,"total_known":true,"tracked":true,"hidden":true,"achievement_source":"modern","ever_completed":true,"last_completed":"2025-01-01","first_achievement":"2024-01-01","last_achievement":"2026-01-01","steam_complete":false,"sets":[{"id":"0","name":"Base game","base":true,"unlocked":2,"total":2,"last_completed":"2025-01-01","steam_complete":true,"steam_eligible":true},{"id":"1","name":"DLC","base":false,"unlocked":0,"total":1,"steam_complete":false,"steam_eligible":true}]},
+			"102": {"name":"Unknown personal counts","my_total":0,"game_total":8,"counts_known":false,"total_known":true,"tracked":false,"ever_completed":false,"achievement_source":"legacy"},
+			"103": {"name":"Historical no sets","my_total":1,"game_total":1,"counts_known":true,"tracked":true,"ever_completed":true,"last_completed":"2026-01-01","steam_complete":true},
+			"104": {"name":"Stale group data","my_total":0,"game_total":2,"counts_known":true,"tracked":true,"ever_completed":false,"sets_stale":true,"steam_complete":true,"sets":[{"id":"0","name":"Base game","base":true,"unlocked":2,"total":2,"steam_complete":true}]}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "games.json"), []byte(rawDB), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "icons"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"101.jpg", "102.jpg", "999.jpg", ".sat-123456", ".sat-user-notes", "unrelated.jpg"} {
+		if err := os.WriteFile(filepath.Join(dir, "icons", name), testJPEG(t, 32, 32), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".sat-123456"), []byte("Unfinished write"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.config.SteamName != "Updated account name" || a.config.APIKey != c.APIKey || a.config.PasswordHash != c.PasswordHash || a.config.PasswordSalt != c.PasswordSalt {
+		t.Fatal("Configuration migration changed credentials or lost profile name")
+	}
+	var saved struct {
+		Version int                                   `json:"schema_version"`
+		Games   map[string]map[string]json.RawMessage `json:"games"`
+	}
+	dbBytes, err := os.ReadFile(filepath.Join(dir, "games.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"achievement_source"`, `"steam_eligible"`, `"profile_name"`, `"unlocked_known"`} {
+		if bytes.Contains(dbBytes, []byte(field)) {
+			t.Fatal("Obsolete field persisted", field)
+		}
+	}
+	if err := json.Unmarshal(dbBytes, &saved); err != nil || saved.Version != databaseSchema {
+		t.Fatal("Database migration failed", err)
+	}
+	if _, exists := saved.Games["101"]["steam_complete"]; exists {
+		t.Fatal("Duplicate game-level status persisted")
+	}
+	if _, exists := saved.Games["101"]["total_known"]; exists {
+		t.Fatal("Duplicate count flag persisted")
+	}
+	if _, exists := saved.Games["102"]["total_known"]; !exists {
+		t.Fatal("Partial count flag lost")
+	}
+	g := a.db.Games["101"]
+	status, sets := g.OfficialStatus()
+	if !g.Hidden || !g.NameOverride || !g.Tracked || g.Status() != "Recomplete" || status == nil || !*status || sets != "1/2 sets" || g.LastCompleted != "2025-01-01" || g.FirstAchievement != "2024-01-01" {
+		t.Fatal("Historical state lost")
+	}
+	if status, _ := a.db.Games["103"].OfficialStatus(); status == nil || !*status {
+		t.Fatal("Older game-only status lost")
+	}
+	if status, _ := a.db.Games["104"].OfficialStatus(); status != nil {
+		t.Fatal("Stale status became authoritative")
+	}
+	if !a.db.Games["102"].HasTotal() || a.db.Games["102"].HasUnlocked() {
+		t.Fatal("Partial count changed")
+	}
+	if got := a.db.LastSummary; got != "Sync finished with warnings: 4 games · 3 with achievements · 0 without achievements · 1 unknown" {
+		t.Fatal(got)
+	}
+	backup, err := os.ReadFile(filepath.Join(dir, "games.json.bak"))
+	if err != nil || string(backup) != rawDB {
+		t.Fatal("Migration backup not preserved", err)
+	}
+	for _, file := range []string{"icons/101.jpg", "icons/102.jpg", "icons/unrelated.jpg", "icons/.sat-user-notes"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+			t.Fatal("Unexpected removal", file, err)
+		}
+	}
+	for _, file := range []string{"icons/999.jpg", "icons/.sat-123456", ".sat-123456"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
+			t.Fatal("Obsolete file not removed", file, err)
+		}
+	}
+	b, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil || !reflect.DeepEqual(b.db, a.db) || b.config.SteamName != a.config.SteamName {
+		t.Fatal("Volume restart lost state", err)
+	}
+	backup, err = os.ReadFile(filepath.Join(dir, "games.json.bak"))
+	if err != nil || string(backup) != rawDB {
+		t.Fatal("Restart replaced migration backup", err)
+	}
+}
+
+func TestHousekeepingWithoutDatabase(t *testing.T) {
+	dir := t.TempDir()
+	if err := prepareDataDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "icons", "101.jpg")
+	if err := os.WriteFile(path, testJPEG(t, 32, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newApp(context.Background(), dir, newSteamClient()); err != nil {
+		t.Fatal(err)
+	}
+	if !validCachedIcon(path) {
+		t.Fatal("Icon removed without a database")
 	}
 }

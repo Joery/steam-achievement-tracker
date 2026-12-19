@@ -209,9 +209,15 @@ func (a *App) refreshProfile(c Config) {
 	path := filepath.Join(a.dir, "avatar.jpg")
 	a.mu.Lock()
 	changed := false
-	if p.Name != "" && a.db.ProfileName != p.Name {
-		a.db.ProfileName = p.Name
-		changed = true
+	if a.config != nil && p.Name != "" && a.config.SteamName != p.Name {
+		next := *a.config
+		next.SteamName = p.Name
+		if err := writeJSON(filepath.Join(a.dir, "config.json"), next, false); err != nil {
+			log.Print("Could not save refreshed Steam profile name: ", err)
+		} else {
+			a.config = &next
+			changed = true
+		}
 	}
 	if p.Created > 0 && p.Created <= time.Now().Unix() {
 		created := timestamp(time.Unix(p.Created, 0))

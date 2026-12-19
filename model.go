@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+const databaseSchema = 2
 const defaultSyncInterval = 8
 
 type Config struct {
@@ -34,35 +35,34 @@ type AchievementSet struct {
 	LastCompleted       string `json:"last_completed,omitempty"`
 	OfficialComplete    *bool  `json:"steam_complete,omitempty"`
 	OfficialCompletedAt string `json:"steam_completed_at,omitempty"`
-	Eligible            *bool  `json:"steam_eligible,omitempty"`
 }
 
 type Game struct {
-	Hidden           bool             `json:"hidden,omitempty"`
-	IconAttempt      string           `json:"icon_attempt,omitempty"`
-	Name             string           `json:"name"`
-	NameOverride     bool             `json:"name_override,omitempty"`
-	Discovery        string           `json:"discovery,omitempty"`
-	MyTotal          int              `json:"my_total"`
-	GameTotal        int              `json:"game_total"`
-	Known            bool             `json:"counts_known"`
-	UnlockedKnown    bool             `json:"unlocked_known,omitempty"`
-	TotalKnown       bool             `json:"total_known,omitempty"`
-	Tracked          bool             `json:"tracked"`
-	HasStats         bool             `json:"has_community_visible_stats,omitempty"`
-	Playtime         int              `json:"playtime_forever,omitempty"`
-	EverCompleted    bool             `json:"ever_completed"`
-	LastAchievement  string           `json:"last_achievement,omitempty"`
-	LastCompleted    string           `json:"last_completed,omitempty"`
-	IconHash         string           `json:"icon_hash,omitempty"`
-	LastChecked      string           `json:"last_checked,omitempty"`
-	Error            string           `json:"sync_error,omitempty"`
-	Warning          string           `json:"sync_warning,omitempty"`
-	SteamComplete    *bool            `json:"steam_complete,omitempty"`
-	Sets             []AchievementSet `json:"sets,omitempty"`
-	SetsStale        bool             `json:"sets_stale,omitempty"`
-	IconError        string           `json:"icon_error,omitempty"`
-	FirstAchievement string           `json:"first_achievement,omitempty"`
+	Hidden              bool             `json:"hidden,omitempty"`
+	IconAttempt         string           `json:"icon_attempt,omitempty"`
+	Name                string           `json:"name"`
+	NameOverride        bool             `json:"name_override,omitempty"`
+	Discovery           string           `json:"discovery,omitempty"`
+	MyTotal             int              `json:"my_total"`
+	GameTotal           int              `json:"game_total"`
+	Known               bool             `json:"counts_known"`
+	UnlockedKnown       bool             `json:"unlocked_known,omitempty"`
+	TotalKnown          bool             `json:"total_known,omitempty"`
+	Tracked             bool             `json:"tracked"`
+	HasStats            bool             `json:"has_community_visible_stats,omitempty"`
+	Playtime            int              `json:"playtime_forever,omitempty"`
+	EverCompleted       bool             `json:"ever_completed"`
+	LastAchievement     string           `json:"last_achievement,omitempty"`
+	LastCompleted       string           `json:"last_completed,omitempty"`
+	IconHash            string           `json:"icon_hash,omitempty"`
+	LastChecked         string           `json:"last_checked,omitempty"`
+	Error               string           `json:"sync_error,omitempty"`
+	Warning             string           `json:"sync_warning,omitempty"`
+	LegacySteamComplete *bool            `json:"steam_complete,omitempty"`
+	Sets                []AchievementSet `json:"sets,omitempty"`
+	SetsStale           bool             `json:"sets_stale,omitempty"`
+	IconError           string           `json:"icon_error,omitempty"`
+	FirstAchievement    string           `json:"first_achievement,omitempty"`
 }
 
 type Database struct {
@@ -71,7 +71,6 @@ type Database struct {
 	Games          map[string]Game `json:"games"`
 	LastSync       string          `json:"last_sync,omitempty"`
 	AccountCreated string          `json:"account_created,omitempty"`
-	ProfileName    string          `json:"profile_name,omitempty"`
 	AvatarHash     string          `json:"avatar_hash,omitempty"`
 }
 
@@ -79,6 +78,25 @@ type YearStat struct {
 	Year      int
 	Games     int
 	ExtraSets int
+}
+
+func (g Game) OfficialStatus() (*bool, string) {
+	if g.SetsStale {
+		return nil, ""
+	}
+	if len(g.Sets) == 0 {
+		return g.LegacySteamComplete, ""
+	}
+	return steamCompletion(g.Sets)
+}
+
+func (g *Game) normalize() {
+	if g.Known {
+		g.UnlockedKnown, g.TotalKnown = false, false
+	}
+	if len(g.Sets) > 0 {
+		g.LegacySteamComplete = nil
+	}
 }
 
 func (g Game) HasUnlocked() bool { return g.Known || g.UnlockedKnown }

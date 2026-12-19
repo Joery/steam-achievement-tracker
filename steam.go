@@ -339,8 +339,9 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 		old.Error = ""
 		old.Warning = ""
 		old.LastChecked = timestamp(time.Now())
-		old.SteamComplete = nil
+		old.LegacySteamComplete = nil
 		old.SetsStale = len(old.Sets) > 0
+		old.normalize()
 		return old, nil
 	}
 	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
@@ -374,8 +375,9 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 		old.Error = ""
 		old.Warning = ""
 		old.LastChecked = timestamp(time.Now())
-		old.SteamComplete = nil
+		old.LegacySteamComplete = nil
 		old.SetsStale = len(old.Sets) > 0
+		old.normalize()
 		return old, nil
 	}
 	pe := s.get(ctx, "/ISteamUserStats/GetPlayerAchievements/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "appid": {id}, "l": {"english"}}, &player)
@@ -425,7 +427,7 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	old.MyTotal = len(got)
 	old.GameTotal = len(all)
 	old.Known = true
-	old.SteamComplete = nil
+	old.LegacySteamComplete = nil
 	old.SetsStale = len(old.Sets) > 0
 	old.Error = ""
 	old.Warning = ""
@@ -447,5 +449,6 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 			old.LastCompleted = old.LastAchievement
 		}
 	}
+	old.normalize()
 	return old, nil
 }

@@ -38,7 +38,6 @@ type SyncState struct {
 	NoAchievements      int        `json:"no_achievements"`
 	PersonalUnavailable int        `json:"personal_unavailable"`
 	SupportUnknown      int        `json:"support_unknown"`
-	Completed           int        `json:"completed"`
 	ZeroUnlocks         int        `json:"zero_unlocks"`
 	ArtworkRevision     uint64     `json:"artwork_revision"`
 	ArtworkPending      int        `json:"artwork_pending"`
@@ -82,8 +81,9 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	if e := prepareDataDir(dir); e != nil {
 		return nil, e
 	}
-	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3), scheduleWake: make(chan struct{}, 1)}
+	a := &App{dir: dir, db: Database{Version: databaseSchema, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3), scheduleWake: make(chan struct{}, 1)}
 	var c Config
+	migrateConfig := false
 	if e := readJSON(filepath.Join(dir, "config.json"), &c); e == nil {
 		if c.Version != 1 || !validSteamID(c.SteamID) || c.APIKey == "" || !validHex(c.PasswordHash, 64) || !validHex(c.PasswordSalt, 64) {
 			return nil, errors.New("Invalid SAT configuration")
@@ -94,27 +94,43 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		if c.SyncInterval == nil || !validSyncInterval(*c.SyncInterval) {
 			hours := defaultSyncInterval
 			c.SyncInterval = &hours
-			if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
-				return nil, fmt.Errorf("Could not migrate sync interval: %w", err)
-			}
+			migrateConfig = true
 		}
 		a.config = &c
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return nil, e
 	}
-	if e := readJSON(filepath.Join(dir, "games.json"), &a.db); e != nil && !errors.Is(e, os.ErrNotExist) {
-		return nil, fmt.Errorf("Database could not be loaded: %w", e)
+	legacy := struct {
+		Database
+		ProfileName string `json:"profile_name,omitempty"`
+	}{Database: a.db}
+	dbExists := true
+	if e := readJSON(filepath.Join(dir, "games.json"), &legacy); e != nil {
+		if !errors.Is(e, os.ErrNotExist) {
+			return nil, fmt.Errorf("Database could not be loaded: %w", e)
+		}
+		dbExists = false
 	}
-	if a.db.Version != 1 {
+	a.db = legacy.Database
+	if a.db.Version != 1 && a.db.Version != databaseSchema {
 		return nil, errors.New("Unsupported games.json schema")
 	}
+	migrateDB := a.db.Version != databaseSchema
+	a.db.Version = databaseSchema
 	if a.db.Games == nil {
 		a.db.Games = map[string]Game{}
 	}
-	for id, g := range a.db.Games {
-		if len(g.Sets) > 0 && !g.SetsStale {
-			g.SteamComplete, _ = steamCompletion(g.Sets)
+	if a.config != nil && legacy.ProfileName != "" && c.SteamName != legacy.ProfileName {
+		c.SteamName = legacy.ProfileName
+		migrateConfig = true
+	}
+	if a.config != nil && migrateConfig {
+		if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
+			return nil, fmt.Errorf("Could not migrate configuration: %w", err)
 		}
+	}
+	for id, g := range a.db.Games {
+		g.normalize()
 		if validAppID(id) {
 			path := filepath.Join(dir, "icons", id+".jpg")
 			if _, err := os.Stat(path); err == nil && !validCachedIcon(path) {
@@ -128,6 +144,12 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		a.db.Games[id] = g
 	}
 	a.db.LastSummary = shortSyncMessage(a.db.LastSummary)
+	if dbExists && migrateDB {
+		if err := a.saveLocked(); err != nil {
+			return nil, fmt.Errorf("Could not migrate database: %w", err)
+		}
+	}
+	cleanupData(dir, a.db.Games, dbExists)
 	a.syncState.LastSync = a.db.LastSync
 	a.syncState.FullSummary = a.db.LastSummary
 	a.syncState.Message = a.db.LastSummary
@@ -136,8 +158,15 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	return a, nil
 }
 
-func (a *App) saveLocked() error { return writeJSON(filepath.Join(a.dir, "games.json"), a.db, true) }
-func (a *App) configured() bool  { a.mu.Lock(); defer a.mu.Unlock(); return a.config != nil }
+func (a *App) saveLocked() error {
+	for id, g := range a.db.Games {
+		g.normalize()
+		a.db.Games[id] = g
+	}
+	return writeJSON(filepath.Join(a.dir, "games.json"), a.db, true)
+}
+
+func (a *App) configured() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.config != nil }
 
 func (a *App) router() http.Handler {
 	mux := http.NewServeMux()
@@ -233,10 +262,11 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.
 func (a *App) render(w http.ResponseWriter, name string, data any) {
 	a.mu.Lock()
 	update := a.update
-	profileName := a.db.ProfileName
+	profileName := ""
 	interval := defaultSyncInterval
 	lastSync, nextSync := "", ""
 	if a.config != nil {
+		profileName = a.config.SteamName
 		interval = a.config.intervalHours()
 		tz, err := time.LoadLocation(a.config.TimeZone)
 		if err != nil {
@@ -488,11 +518,13 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 		setPassword(&c, pw)
 		changed = true
 	}
+	a.mu.Lock()
+	c.SteamName = a.config.SteamName
 	if e := writeJSON(filepath.Join(a.dir, "config.json"), c, false); e != nil {
+		a.mu.Unlock()
 		fail("Could not save settings.")
 		return
 	}
-	a.mu.Lock()
 	a.config = &c
 	a.syncRetryAt = time.Time{}
 	if changed {
@@ -622,7 +654,7 @@ type Dashboard struct {
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
 	c := *a.config
-	db := Database{Version: 1, Games: map[string]Game{}, LastSync: a.db.LastSync, AccountCreated: a.db.AccountCreated, ProfileName: a.db.ProfileName, AvatarHash: a.db.AvatarHash}
+	db := Database{Version: databaseSchema, Games: map[string]Game{}, LastSync: a.db.LastSync, AccountCreated: a.db.AccountCreated, AvatarHash: a.db.AvatarHash}
 	for id, g := range a.db.Games {
 		db.Games[id] = g
 	}
@@ -635,11 +667,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	nextSync := a.nextSyncDisplayLocked(tz, time.Now())
 	a.mu.Unlock()
-	name := db.ProfileName
-	if name == "" {
-		name = c.SteamName
-	}
-	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: name, Version: version, LastSync: displayTime(db.LastSync, tz), NextSync: nextSync, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
+	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: displayTime(db.LastSync, tz), NextSync: nextSync, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
 	d.Years, d.Undated, d.YearGames, d.YearExtraSets = annualStatsWithYears(db, tz, time.Now())
 	for id, g := range db.Games {
 		status := g.Status()
@@ -653,14 +681,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 			cl = "primary"
 		}
 		steamStatus, steamClass := "Unknown", "unknown"
-		official, completedSets := steamCompletion(g.Sets)
-		if g.SetsStale {
-			official = nil
-			completedSets = ""
-		}
-		if len(g.Sets) == 0 {
-			official = g.SteamComplete
-		}
+		official, completedSets := g.OfficialStatus()
 		if official != nil {
 			if *official {
 				steamStatus, steamClass = "Completed", "complete"

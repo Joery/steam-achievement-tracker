@@ -41,7 +41,6 @@ type modernPlayer struct {
 	} `json:"achievements"`
 	Groups []struct {
 		ID       uint32 `json:"groupid"`
-		Eligible *bool  `json:"is_achievable"`
 		Complete *bool  `json:"is_completed"`
 		Time     int64  `json:"time_completed"`
 	} `json:"groups"`
@@ -88,7 +87,7 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 	}
 	if len(schema.Achievements) == 0 {
 		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && !old.Tracked && !old.HasStats && old.GameTotal == 0 && old.MyTotal == 0 {
-			old.Known, old.UnlockedKnown, old.TotalKnown = true, true, true
+			old.Known, old.UnlockedKnown, old.TotalKnown = true, false, false
 			old.LastChecked = timestamp(time.Now())
 			old.Error, old.Warning = "", ""
 			return old, nil
@@ -183,6 +182,7 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 	}
 	g := old
 	g.Known = true
+	g.UnlockedKnown, g.TotalKnown = false, false
 	g.MyTotal = got
 	g.GameTotal = len(defs)
 	g.LastChecked = timestamp(time.Now())
@@ -202,7 +202,7 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 			g.LastCompleted = g.LastAchievement
 		}
 	}
-	g.SteamComplete = nil
+	g.LegacySteamComplete = nil
 	g.Sets = nil
 	g.SetsStale = false
 	groups := map[uint32]modernGroup{}
@@ -263,13 +263,11 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 			}
 			if found {
 				set.OfficialComplete = nil
-				set.Eligible = nil
 				set.OfficialCompletedAt = ""
 				break
 			}
 			found = true
 			set.OfficialComplete = p.Complete
-			set.Eligible = p.Eligible
 			if p.Time > 0 {
 				set.OfficialCompletedAt = timestamp(time.Unix(p.Time, 0))
 			}
@@ -282,7 +280,6 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 		}
 		return g.Sets[i].ID < g.Sets[j].ID
 	})
-	g.SteamComplete, _ = steamCompletion(g.Sets)
 	return g, nil
 }
 

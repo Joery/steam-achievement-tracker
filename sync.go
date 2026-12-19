@@ -269,15 +269,13 @@ func (a *App) runSync(c Config, only string) {
 				}
 				successfulPersonal = true
 				denied = 0
-				if g.Complete() {
-					a.syncState.Completed++
-				}
 			} else if g.Known && g.GameTotal == 0 {
 				a.syncState.NoAchievements++
 			} else {
 				a.syncState.SupportUnknown++
 			}
 		}
+		g.normalize()
 		a.db.Games[id] = g
 		a.syncState.Done++
 		if a.syncState.Done%20 == 0 {
