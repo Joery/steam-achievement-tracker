@@ -42,6 +42,7 @@ type SyncState struct {
 	ZeroUnlocks         int        `json:"zero_unlocks"`
 	ArtworkRevision     uint64     `json:"artwork_revision"`
 	ArtworkPending      int        `json:"artwork_pending"`
+	NextSync            string     `json:"next_sync"`
 }
 
 func (s SyncState) ProgressText() string {
@@ -73,13 +74,15 @@ type App struct {
 	syncState       SyncState
 	artworkRevision uint64
 	profileMu       sync.Mutex
+	scheduleWake    chan struct{}
+	syncRetryAt     time.Time
 }
 
 func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	if e := prepareDataDir(dir); e != nil {
 		return nil, e
 	}
-	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3)}
+	a := &App{dir: dir, db: Database{Version: 1, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3), scheduleWake: make(chan struct{}, 1)}
 	var c Config
 	if e := readJSON(filepath.Join(dir, "config.json"), &c); e == nil {
 		if c.Version != 1 || !validSteamID(c.SteamID) || c.APIKey == "" || !validHex(c.PasswordHash, 64) || !validHex(c.PasswordSalt, 64) {
@@ -229,14 +232,22 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 	update := a.update
 	profileName := a.db.ProfileName
 	interval := defaultSyncInterval
+	lastSync, nextSync := "", ""
 	if a.config != nil {
 		interval = a.config.intervalHours()
+		tz, err := time.LoadLocation(a.config.TimeZone)
+		if err != nil {
+			tz = time.UTC
+		}
+		lastSync = displayTime(a.db.LastSync, tz)
+		nextSync = a.nextSyncDisplayLocked(tz, time.Now())
 	}
 	a.mu.Unlock()
 	switch page := data.(type) {
 	case FormPage:
 		page.Update = update
 		page.SyncInterval = interval
+		page.LastSync, page.NextSync = lastSync, nextSync
 		if page.Settings && profileName != "" {
 			page.SteamName = profileName
 		}
@@ -259,6 +270,7 @@ type FormPage struct {
 	Diagnostics                                               []Diagnostic
 	TestID                                                    string
 	SyncInterval                                              int
+	LastSync, NextSync                                        string
 }
 
 func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -351,11 +363,14 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		a.syncState.Message = setupWarning
 		a.syncState.Warning = true
+		a.syncRetryAt = time.Now().Add(syncRetryDelay)
 		a.mu.Unlock()
+		a.wakeScheduler()
 		http.Redirect(w, r, "/", 303)
 		return
 	}
 	a.startSync("")
+	a.wakeScheduler()
 	http.Redirect(w, r, "/", 303)
 }
 
@@ -476,6 +491,7 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 	}
 	a.mu.Lock()
 	a.config = &c
+	a.syncRetryAt = time.Time{}
 	if changed {
 		a.sessions = map[string]Session{}
 	}
@@ -483,6 +499,7 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 	if changed {
 		a.newSession(w, r)
 	}
+	a.wakeScheduler()
 	http.Redirect(w, r, "/", 303)
 }
 
@@ -495,7 +512,8 @@ func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 	if err != nil {
 		tz = time.UTC
 	}
-	state.LastSync = displayTime(state.LastSync, tz)
+	state.LastSync = displayTime(a.db.LastSync, tz)
+	state.NextSync = a.nextSyncDisplayLocked(tz, time.Now())
 	state.Update = a.update
 	a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -558,9 +576,7 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.queueIcon(id, true)
-	if !g.Known {
-		a.startSync(id)
-	}
+	a.startSync(id)
 	http.Redirect(w, r, "/", 303)
 }
 
@@ -598,6 +614,7 @@ type Dashboard struct {
 	Sync                                                 SyncState
 	AvatarHash                                           string
 	HasAvatar                                            bool
+	NextSync                                             string
 }
 
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
@@ -610,16 +627,17 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	state := a.syncState
 	state.ArtworkRevision = a.artworkRevision
 	state.ArtworkPending = len(a.iconPending)
-	a.mu.Unlock()
 	tz, e := time.LoadLocation(c.TimeZone)
 	if e != nil {
 		tz = time.UTC
 	}
+	nextSync := a.nextSyncDisplayLocked(tz, time.Now())
+	a.mu.Unlock()
 	name := db.ProfileName
 	if name == "" {
 		name = c.SteamName
 	}
-	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: name, Version: version, LastSync: displayTime(db.LastSync, tz), Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
+	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: name, Version: version, LastSync: displayTime(db.LastSync, tz), NextSync: nextSync, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
 	d.Years, d.Undated = annualStats(db, tz)
 	for _, y := range d.Years {
 		d.YearGames += y.Games

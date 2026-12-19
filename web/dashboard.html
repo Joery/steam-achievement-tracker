@@ -76,6 +76,7 @@
                     <span class="sync-indicator"></span>
                     <strong id="sync-message">{{if .Sync.Message}}{{.Sync.Message}}{{else}}Ready to sync{{end}}</strong>
                     <small id="last-sync">{{if .LastSync}}Last full sync: {{.LastSync}}{{else}}No full sync yet{{end}}</small>
+                    <small id="next-sync">Next scheduled sync: {{.NextSync}}</small>
                     <small id="full-summary">{{if .Sync.Individual}}{{.Sync.FullSummary}}{{end}}</small>
                     <div class="sync-details" id="sync-details" {{if or (not .Sync.Running) .Sync.Individual}}hidden{{end}}>
                         <span id="sync-good">{{.Sync.WithAchievements}} with achievements</span>

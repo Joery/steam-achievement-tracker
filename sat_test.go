@@ -1596,3 +1596,121 @@ func TestScheduleMigrationAndSettings(t *testing.T) {
 		t.Fatal("Disabled setting not preserved", err)
 	}
 }
+
+func waitFor(t *testing.T, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if condition() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("Timed out waiting for condition")
+}
+
+func TestSchedulerRestartAndManualAddAlwaysSync(t *testing.T) {
+	var ownedCalls, personalCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUser/GetPlayerSummaries/v2/":
+			fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Test"}]}}`)
+		case "/IPlayerService/GetOwnedGames/v1/":
+			ownedCalls.Add(1)
+			fmt.Fprint(w, `{"response":{"game_count":0,"games":[]}}`)
+		case "/IPlayerService/GetGameAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":1,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			personalCalls.Add(1)
+			fmt.Fprint(w, `{"response":{"schema_hash":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := newApp(ctx, t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	interval := 8
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC", SyncInterval: &interval}
+	a.db.LastSync = timestamp(time.Now().Add(-time.Hour))
+	done := make(chan struct{})
+	go func() { a.schedule(); close(done) }()
+	time.Sleep(60 * time.Millisecond)
+	if ownedCalls.Load() != 0 {
+		t.Fatal("Recent restart triggered full sync")
+	}
+	a.mu.Lock()
+	a.db.LastSync = timestamp(time.Now().Add(-9 * time.Hour))
+	a.mu.Unlock()
+	a.wakeScheduler()
+	waitFor(t, func() bool { return ownedCalls.Load() == 1 && !a.syncSnapshot().Running })
+	a.mu.Lock()
+	last := a.db.LastSync
+	disabled := 0
+	a.config.SyncInterval = &disabled
+	a.db.Games["101"] = Game{Name: "Known game", Known: true, MyTotal: 0, GameTotal: 2}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.mu.Unlock()
+	a.wakeScheduler()
+	if err := os.WriteFile(filepath.Join(a.dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/track", strings.NewReader("csrf=csrf&id=101"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, req)
+	if w.Code != 303 {
+		t.Fatal(w.Code)
+	}
+	waitFor(t, func() bool { return personalCalls.Load() == 1 && !a.syncSnapshot().Running })
+	a.mu.Lock()
+	g := a.db.Games["101"]
+	lastAfter := a.db.LastSync
+	a.mu.Unlock()
+	if !g.Tracked || g.MyTotal != 1 || lastAfter != last || ownedCalls.Load() != 1 {
+		t.Fatalf("Individual add: %+v; last %s", g, lastAfter)
+	}
+	cancel()
+	<-done
+}
+
+func TestNextScheduledSync(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	interval := 8
+	a.config = &Config{TimeZone: "Europe/Amsterdam", SyncInterval: &interval}
+	a.db.LastSync = "2026-01-01T00:00:00Z"
+	now := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	due, enabled := a.nextScheduledLocked(now)
+	if !enabled || !due.Equal(time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)) {
+		t.Fatal(due, enabled)
+	}
+	tz, err := time.LoadLocation(a.config.TimeZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.nextSyncDisplayLocked(tz, now); got != "01/01/2026 09:00:00" {
+		t.Fatal(got)
+	}
+	later := due.Add(syncRetryDelay)
+	a.syncRetryAt = later
+	if next, _ := a.nextScheduledLocked(due); !next.Equal(later) {
+		t.Fatal("Retry backoff ignored", next)
+	}
+	a.syncState.Running = true
+	if got := a.nextSyncDisplayLocked(tz, now); got != "After current sync" {
+		t.Fatal(got)
+	}
+	disabled := 0
+	a.config.SyncInterval = &disabled
+	if _, enabled := a.nextScheduledLocked(now); enabled || a.nextSyncDisplayLocked(tz, now) != "Disabled" {
+		t.Fatal("Disabled schedule was active")
+	}
+}

@@ -81,6 +81,14 @@
                         <option value="{{.Hours}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
                         {{end}}
                     </select>
+                    <div class="schedule-row">
+                        <span>Last sync</span>
+                        <strong>{{if .LastSync}}{{.LastSync}}{{else}}—{{end}}</strong>
+                    </div>
+                    <div class="schedule-row">
+                        <span>Next sync</span>
+                        <strong>{{.NextSync}}</strong>
+                    </div>
                 </section>
                 <div class="mb-3">
                     <label class="form-label" for="api_key">Steam Web API key</label>
