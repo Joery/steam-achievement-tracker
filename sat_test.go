@@ -1554,3 +1554,45 @@ func TestProfileCacheAndPrivateCreationFallback(t *testing.T) {
 		t.Fatal("Avatar not served", w.Code)
 	}
 }
+
+func TestScheduleMigrationAndSettings(t *testing.T) {
+	dir := t.TempDir()
+	c := Config{Version: 1, SteamID: "76561198000000000", SteamName: "Test", APIKey: strings.Repeat("a", 32), TimeZone: "Europe/Amsterdam"}
+	setPassword(&c, "test-password-123")
+	if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.config.intervalHours() != 8 {
+		t.Fatal("Upgrade did not default to eight hours")
+	}
+	var persisted Config
+	if err := readJSON(filepath.Join(dir, "config.json"), &persisted); err != nil || persisted.SyncInterval == nil || *persisted.SyncInterval != 8 {
+		t.Fatal("Missing migrated setting", err)
+	}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	h := a.router()
+	get := httptest.NewRequest("GET", "/settings", nil)
+	get.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, get)
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "Every 8 hours (default)") || !strings.Contains(page.Body.String(), `name="sync_interval_hours"`) {
+		t.Fatal("Missing sync interval setting", page.Code)
+	}
+	params := url.Values{"csrf": {"csrf"}, "timezone": {"Europe/Amsterdam"}, "current_password": {"test-password-123"}, "sync_interval_hours": {"0"}}
+	req := httptest.NewRequest("POST", "/settings", strings.NewReader(params.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 303 || a.config.intervalHours() != 0 {
+		t.Fatal("Disable failed", w.Code)
+	}
+	b, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil || b.config.intervalHours() != 0 {
+		t.Fatal("Disabled setting not preserved", err)
+	}
+}

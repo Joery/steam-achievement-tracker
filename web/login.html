@@ -73,6 +73,15 @@
                     <label class="form-label" for="timezone">Time zone</label>
                     <input class="form-control" id="timezone" name="timezone" value="{{.TimeZone}}" list="timezones" placeholder="Search or choose a time zone" required>
                 </div>
+                <section class="drawer-section settings-schedule mb-3">
+                    <h3>Synchronization</h3>
+                    <label class="form-label" for="sync-interval">Automatic sync interval</label>
+                    <select class="form-select" id="sync-interval" name="sync_interval_hours">
+                        {{range .Intervals}}
+                        <option value="{{.Hours}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+                        {{end}}
+                    </select>
+                </section>
                 <div class="mb-3">
                     <label class="form-label" for="api_key">Steam Web API key</label>
                     <input class="form-control" type="password" id="api_key" name="api_key" autocomplete="off" placeholder="Leave blank to keep current key">

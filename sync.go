@@ -303,7 +303,10 @@ func (a *App) runSync(c Config, only string) {
 func (a *App) syncSnapshot() SyncState { a.mu.Lock(); defer a.mu.Unlock(); return a.syncState }
 
 func (a *App) schedule() {
-	if a.configured() {
+	a.mu.Lock()
+	enabled := a.config != nil && a.config.intervalHours() > 0
+	a.mu.Unlock()
+	if enabled {
 		a.startSync("")
 	}
 	ticker := time.NewTicker(time.Hour)
@@ -315,10 +318,13 @@ func (a *App) schedule() {
 		case <-ticker.C:
 			a.mu.Lock()
 			last := a.db.LastSync
-			ready := a.config != nil
+			hours := 0
+			if a.config != nil {
+				hours = a.config.intervalHours()
+			}
 			a.mu.Unlock()
 			t, e := time.Parse(time.RFC3339, last)
-			if ready && (e != nil || time.Since(t) >= 24*time.Hour) {
+			if hours > 0 && (e != nil || time.Since(t) >= time.Duration(hours)*time.Hour) {
 				a.startSync("")
 			}
 		}

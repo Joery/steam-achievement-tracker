@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,13 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		}
 		if _, e := time.LoadLocation(c.TimeZone); e != nil {
 			return nil, errors.New("Invalid configured time zone")
+		}
+		if c.SyncInterval == nil || !validSyncInterval(*c.SyncInterval) {
+			hours := defaultSyncInterval
+			c.SyncInterval = &hours
+			if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
+				return nil, fmt.Errorf("Could not migrate sync interval: %w", err)
+			}
 		}
 		a.config = &c
 	} else if !errors.Is(e, os.ErrNotExist) {
@@ -220,10 +228,15 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 	a.mu.Lock()
 	update := a.update
 	profileName := a.db.ProfileName
+	interval := defaultSyncInterval
+	if a.config != nil {
+		interval = a.config.intervalHours()
+	}
 	a.mu.Unlock()
 	switch page := data.(type) {
 	case FormPage:
 		page.Update = update
+		page.SyncInterval = interval
 		if page.Settings && profileName != "" {
 			page.SteamName = profileName
 		}
@@ -245,6 +258,7 @@ type FormPage struct {
 	Version                                                   string
 	Diagnostics                                               []Diagnostic
 	TestID                                                    string
+	SyncInterval                                              int
 }
 
 func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -300,7 +314,8 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		fail(e.Error())
 		return
 	}
-	c := Config{Version: 1, SteamID: id, SteamName: name, APIKey: key, TimeZone: tz}
+	hours := defaultSyncInterval
+	c := Config{Version: 1, SteamID: id, SteamName: name, APIKey: key, TimeZone: tz, SyncInterval: &hours}
 	owned, e := a.steam.owned(ctx, c)
 	if e != nil {
 		fail(e.Error())
@@ -427,6 +442,14 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 		return
 	}
 	c.TimeZone = tz
+	if raw := r.FormValue("sync_interval_hours"); raw != "" {
+		hours, err := strconv.Atoi(raw)
+		if err != nil || !validSyncInterval(hours) {
+			fail("Invalid sync interval.")
+			return
+		}
+		c.SyncInterval = &hours
+	}
 	if key := strings.TrimSpace(r.FormValue("api_key")); key != "" {
 		if !validHex(key, 32) {
 			fail("Invalid API key format.")
@@ -885,4 +908,28 @@ func (a *App) serveAvatar(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	w.Header().Set("Cache-Control", "private, no-cache")
 	http.ServeFile(w, r, path)
+}
+
+type IntervalOption struct {
+	Hours    int
+	Label    string
+	Selected bool
+}
+
+func (f FormPage) Intervals() []IntervalOption {
+	out := []IntervalOption{}
+	for _, hours := range []int{1, 2, 4, 8, 12, 24, 48, 0} {
+		label := fmt.Sprintf("Every %d hours", hours)
+		if hours == 1 {
+			label = "Every hour"
+		}
+		if hours == defaultSyncInterval {
+			label += " (default)"
+		}
+		if hours == 0 {
+			label = "Disabled"
+		}
+		out = append(out, IntervalOption{hours, label, hours == f.SyncInterval})
+	}
+	return out
 }
