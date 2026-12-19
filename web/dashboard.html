@@ -234,10 +234,10 @@
                     </thead>
                     <tbody>
                         {{range .Years}}
-                        <tr>
+                        <tr{{if and (not .Games) (not .ExtraSets)}} class="empty-year"{{end}}>
                             <th scope="row">{{.Year}}</th>
                             <td>{{.Games}}</td>
-                            <td>{{if $.HasSetData}}{{.ExtraSets}}{{else}}&mdash;{{end}}</td>
+                            <td>{{.ExtraSets}}</td>
                         </tr>
                         {{end}}
                     </tbody>
@@ -245,7 +245,7 @@
                         <tr>
                             <th scope="row">Total</th>
                             <td>{{.YearGames}}</td>
-                            <td>{{if .HasSetData}}{{.YearExtraSets}}{{else}}&mdash;{{end}}</td>
+                            <td>{{.YearExtraSets}}</td>
                         </tr>
                     </tfoot>
                 </table>

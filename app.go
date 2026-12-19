@@ -612,7 +612,6 @@ type Dashboard struct {
 	Rows, Suggestions                                    []GameRow
 	Years                                                []YearStat
 	Undated, YearGames, YearExtraSets                    int
-	HasSetData                                           bool
 	Completed, Recomplete, InProgress, Unknown           int
 	Sync                                                 SyncState
 	AvatarHash                                           string
@@ -641,11 +640,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		name = c.SteamName
 	}
 	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: name, Version: version, LastSync: displayTime(db.LastSync, tz), NextSync: nextSync, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
-	d.Years, d.Undated = annualStats(db, tz)
-	for _, y := range d.Years {
-		d.YearGames += y.Games
-		d.YearExtraSets += y.ExtraSets
-	}
+	d.Years, d.Undated, d.YearGames, d.YearExtraSets = annualStatsWithYears(db, tz, time.Now())
 	for id, g := range db.Games {
 		status := g.Status()
 		cl := "secondary"
@@ -686,9 +681,6 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 			continue
 		}
 		if g.Tracked {
-			if len(g.Sets) > 0 {
-				d.HasSetData = true
-			}
 			d.Rows = append(d.Rows, row)
 			switch status {
 			case "Completed":

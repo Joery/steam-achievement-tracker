@@ -704,7 +704,7 @@ h1 {
     font-weight: 700;
 }
 
-.annual-table tbody tr {
+.annual-table tbody tr:not(.empty-year) {
     border-bottom: 1px solid var(--sat-border);
 }
 
@@ -822,4 +822,14 @@ h1 {
     color: var(--sat-strong);
     font-variant-numeric: tabular-nums;
     text-align: right;
+}
+
+.annual-table tbody tr.empty-year {
+    color: var(--sat-muted);
+    font-size: 11px;
+}
+
+.annual-table tbody tr.empty-year th, .annual-table tbody tr.empty-year td {
+    padding: 3px 0;
+    font-weight: 400;
 }

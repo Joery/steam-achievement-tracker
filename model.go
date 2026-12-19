@@ -38,30 +38,31 @@ type AchievementSet struct {
 }
 
 type Game struct {
-	Hidden          bool             `json:"hidden,omitempty"`
-	IconAttempt     string           `json:"icon_attempt,omitempty"`
-	Name            string           `json:"name"`
-	NameOverride    bool             `json:"name_override,omitempty"`
-	Discovery       string           `json:"discovery,omitempty"`
-	MyTotal         int              `json:"my_total"`
-	GameTotal       int              `json:"game_total"`
-	Known           bool             `json:"counts_known"`
-	UnlockedKnown   bool             `json:"unlocked_known,omitempty"`
-	TotalKnown      bool             `json:"total_known,omitempty"`
-	Tracked         bool             `json:"tracked"`
-	HasStats        bool             `json:"has_community_visible_stats,omitempty"`
-	Playtime        int              `json:"playtime_forever,omitempty"`
-	EverCompleted   bool             `json:"ever_completed"`
-	LastAchievement string           `json:"last_achievement,omitempty"`
-	LastCompleted   string           `json:"last_completed,omitempty"`
-	IconHash        string           `json:"icon_hash,omitempty"`
-	LastChecked     string           `json:"last_checked,omitempty"`
-	Error           string           `json:"sync_error,omitempty"`
-	Warning         string           `json:"sync_warning,omitempty"`
-	SteamComplete   *bool            `json:"steam_complete,omitempty"`
-	Sets            []AchievementSet `json:"sets,omitempty"`
-	SetsStale       bool             `json:"sets_stale,omitempty"`
-	IconError       string           `json:"icon_error,omitempty"`
+	Hidden           bool             `json:"hidden,omitempty"`
+	IconAttempt      string           `json:"icon_attempt,omitempty"`
+	Name             string           `json:"name"`
+	NameOverride     bool             `json:"name_override,omitempty"`
+	Discovery        string           `json:"discovery,omitempty"`
+	MyTotal          int              `json:"my_total"`
+	GameTotal        int              `json:"game_total"`
+	Known            bool             `json:"counts_known"`
+	UnlockedKnown    bool             `json:"unlocked_known,omitempty"`
+	TotalKnown       bool             `json:"total_known,omitempty"`
+	Tracked          bool             `json:"tracked"`
+	HasStats         bool             `json:"has_community_visible_stats,omitempty"`
+	Playtime         int              `json:"playtime_forever,omitempty"`
+	EverCompleted    bool             `json:"ever_completed"`
+	LastAchievement  string           `json:"last_achievement,omitempty"`
+	LastCompleted    string           `json:"last_completed,omitempty"`
+	IconHash         string           `json:"icon_hash,omitempty"`
+	LastChecked      string           `json:"last_checked,omitempty"`
+	Error            string           `json:"sync_error,omitempty"`
+	Warning          string           `json:"sync_warning,omitempty"`
+	SteamComplete    *bool            `json:"steam_complete,omitempty"`
+	Sets             []AchievementSet `json:"sets,omitempty"`
+	SetsStale        bool             `json:"sets_stale,omitempty"`
+	IconError        string           `json:"icon_error,omitempty"`
+	FirstAchievement string           `json:"first_achievement,omitempty"`
 }
 
 type Database struct {
@@ -381,4 +382,71 @@ func (c Config) intervalHours() int {
 		return defaultSyncInterval
 	}
 	return *c.SyncInterval
+}
+
+func earlierDate(a, b string) string {
+	parse := func(v string) time.Time {
+		if t, e := time.Parse(time.RFC3339, v); e == nil {
+			return t
+		}
+		if t, e := time.Parse("2006-01-02", v); e == nil {
+			return t
+		}
+		return time.Time{}
+	}
+	x, y := parse(a), parse(b)
+	if y.IsZero() {
+		return a
+	}
+	if x.IsZero() || y.Before(x) {
+		return b
+	}
+	return a
+}
+
+func annualStatsWithYears(db Database, tz *time.Location, now time.Time) ([]YearStat, int, int, int) {
+	stats, unknown := annualStats(db, tz)
+	byYear := make(map[int]YearStat, len(stats))
+	start := yearOf(db.AccountCreated, tz)
+	end := now.In(tz).Year()
+	if start < 2003 || start > end {
+		start = 0
+	}
+	observe := func(date string) {
+		year := yearOf(date, tz)
+		if year >= 2003 && year <= end && (start == 0 || year < start) {
+			start = year
+		}
+	}
+	if start == 0 {
+		for _, g := range db.Games {
+			observe(g.FirstAchievement)
+			observe(g.LastAchievement)
+			observe(g.LastCompleted)
+			for _, set := range g.Sets {
+				observe(set.LastAchievement)
+				observe(set.LastCompleted)
+				observe(set.OfficialCompletedAt)
+			}
+		}
+	}
+	games, sets := 0, 0
+	for _, stat := range stats {
+		byYear[stat.Year] = stat
+		games += stat.Games
+		sets += stat.ExtraSets
+	}
+	if start > 0 {
+		for year := start; year <= end; year++ {
+			if _, ok := byYear[year]; !ok {
+				byYear[year] = YearStat{Year: year}
+			}
+		}
+	}
+	stats = stats[:0]
+	for _, stat := range byYear {
+		stats = append(stats, stat)
+	}
+	sort.Slice(stats, func(i, j int) bool { return stats[i].Year > stats[j].Year })
+	return stats, unknown, games, sets
 }

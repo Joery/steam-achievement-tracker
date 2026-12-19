@@ -140,7 +140,7 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 	groupTime := map[uint32]int64{}
 	seen := map[uint32]bool{}
 	got := 0
-	var latest int64
+	var latest, earliest int64
 	for _, d := range defs {
 		groupCount[d.Group]++
 	}
@@ -154,6 +154,9 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 			return old, errors.New("GetUserAchievements: Unmatched achievement identity")
 		}
 		if p.Unlocked {
+			if p.Time > 0 && (earliest == 0 || p.Time < earliest) {
+				earliest = p.Time
+			}
 			got++
 			groupGot[d.Group]++
 			if p.Time > groupTime[d.Group] {
@@ -188,6 +191,9 @@ func (s *SteamClient) modernStatsWithProgress(ctx context.Context, c Config, id 
 	g.LastAchievement = ""
 	if latest > 0 {
 		g.LastAchievement = timestamp(time.Unix(latest, 0))
+	}
+	if earliest > 0 {
+		g.FirstAchievement = earlierDate(g.FirstAchievement, timestamp(time.Unix(earliest, 0)))
 	}
 	if g.Complete() {
 		g.Tracked = true

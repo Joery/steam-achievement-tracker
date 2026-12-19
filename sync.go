@@ -261,6 +261,7 @@ func (a *App) runSync(c Config, only string) {
 			g.IconHash = cur.IconHash
 			g.IconAttempt = cur.IconAttempt
 			g.IconError = cur.IconError
+			g.FirstAchievement = earlierDate(g.FirstAchievement, cur.FirstAchievement)
 			if g.GameTotal > 0 && g.Known {
 				a.syncState.WithAchievements++
 				if g.MyTotal == 0 {

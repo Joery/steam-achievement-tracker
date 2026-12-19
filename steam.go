@@ -400,13 +400,16 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 		old.Name = player.Stats.Name
 	}
 	got := map[string]bool{}
-	var latest int64
+	var latest, earliest int64
 	for _, a := range player.Stats.Achievements {
 		if a.Name == "" {
 			continue
 		}
 		all[a.Name] = true
 		if a.Achieved == 1 {
+			if a.Unlock > 0 && (earliest == 0 || a.Unlock < earliest) {
+				earliest = a.Unlock
+			}
 			got[a.Name] = true
 			if a.Unlock > latest {
 				latest = a.Unlock
@@ -433,6 +436,9 @@ func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) 
 	old.LastAchievement = ""
 	if latest > 0 {
 		old.LastAchievement = timestamp(time.Unix(latest, 0))
+	}
+	if earliest > 0 {
+		old.FirstAchievement = earlierDate(old.FirstAchievement, timestamp(time.Unix(earliest, 0)))
 	}
 	if old.Complete() {
 		old.Tracked = true
