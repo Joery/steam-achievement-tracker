@@ -705,8 +705,8 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "01/01/2026 00:00:00") || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, "Hidden (1)") || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
-		t.Fatalf("render check failed %d", w.Code)
+	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "01/01/2026 00:00:00") || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
+		t.Fatalf("Render check failed %d", w.Code)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600)
 	req = httptest.NewRequest("POST", "/hide", strings.NewReader("csrf=csrf&id=101&action=unhide"))
@@ -1406,13 +1406,15 @@ func TestDashboardFilterCounts(t *testing.T) {
 		t.Fatalf("Invalid dashboard response: %d", w.Code)
 	}
 	for _, want := range []string{
-		`data-filter="all">All (5)</button>`,
-		`data-filter="Completed">Completed (2)</button>`,
-		`data-filter="Recomplete">Recomplete (1)</button>`,
-		`data-filter="In progress">In progress (1)</button>`,
-		`data-filter="Unknown">Unknown (1)</button>`,
-		`data-filter="Hidden">Hidden (1)</button>`,
-	} {
+		`<span>Tracked games</span>`,
+		`<strong>5</strong>`,
+		`data-filter="all">All (<span class="filter-count">5</span>)</button>`,
+		`data-filter="Completed">Completed (<span class="filter-count">2</span>)</button>`,
+		`data-filter="Recomplete">Recomplete (<span class="filter-count">1</span>)</button>`,
+		`data-filter="In progress">In progress (<span class="filter-count">1</span>)</button>`,
+		`data-filter="Unknown">Unknown (<span class="filter-count">1</span>)</button>`,
+		`data-filter="Hidden">Hidden (<span class="filter-count">1</span>)</button>`,
+	}{
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("Missing filter count %s", want)
 		}

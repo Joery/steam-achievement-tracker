@@ -94,12 +94,12 @@
             <section class="library-panel">
                 <div class="library-tools">
                     <div class="filters" aria-label="Filter games">
-                        <button type="button" class="filter active" data-filter="all">All ({{len .Rows}})</button>
-                        <button type="button" class="filter" data-filter="Completed">Completed ({{.Completed}})</button>
-                        <button type="button" class="filter" data-filter="Recomplete">Recomplete ({{.Recomplete}})</button>
-                        <button type="button" class="filter" data-filter="In progress">In progress ({{.InProgress}})</button>
-                        <button type="button" class="filter" data-filter="Unknown">Unknown ({{.Unknown}})</button>
-                        <button type="button" class="filter" data-filter="Hidden">Hidden ({{.HiddenCount}})</button>
+                        <button type="button" class="filter active" data-filter="all">All (<span class="filter-count">{{len .Rows}}</span>)</button>
+                        <button type="button" class="filter" data-filter="Completed">Completed (<span class="filter-count">{{.Completed}}</span>)</button>
+                        <button type="button" class="filter" data-filter="Recomplete">Recomplete (<span class="filter-count">{{.Recomplete}}</span>)</button>
+                        <button type="button" class="filter" data-filter="In progress">In progress (<span class="filter-count">{{.InProgress}}</span>)</button>
+                        <button type="button" class="filter" data-filter="Unknown">Unknown (<span class="filter-count">{{.Unknown}}</span>)</button>
+                        <button type="button" class="filter" data-filter="Hidden">Hidden (<span class="filter-count">{{.HiddenCount}}</span>)</button>
                     </div>
                     <input id="game-search" class="form-control search" type="search" placeholder="Search name or App ID..." aria-label="Search tracked games">
                 </div>

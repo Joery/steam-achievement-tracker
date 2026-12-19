@@ -100,9 +100,18 @@
             const q = search.value.toLowerCase().trim();
             let n = 0;
             let tabTotal = 0;
+            const counts = new Map();
             for (const row of rows) {
-                const inTab = filter === 'Hidden' ? row.dataset.hidden === 'true' : row.dataset.hidden !== 'true' && (filter === 'all' || filter === row.dataset.status);
-                const visible = inTab && (row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q));
+                const hidden = row.dataset.hidden === 'true';
+                const matches = row.dataset.name.toLowerCase().includes(q) || row.dataset.id.includes(q);
+                const inTab = filter === 'Hidden' ? hidden : !hidden && (filter === 'all' || filter === row.dataset.status);
+                const visible = inTab && matches;
+                if (matches) {
+                    const status = hidden ? 'Hidden' : row.dataset.status;
+                    counts.set(status, (counts.get(status) || 0) + 1);
+                    if (!hidden)
+                        counts.set('all', (counts.get('all') || 0) + 1);
+                }
                 row.hidden = !visible;
                 if (inTab)
                     tabTotal++;
@@ -111,7 +120,11 @@
             }
             document.getElementById('visible-count').textContent = `${n} of ${tabTotal} games`;
             document.getElementById('no-games').hidden = n !== 0;
-            document.querySelectorAll('.filter').forEach(b => { b.classList.toggle('active', b.dataset.filter === filter); b.setAttribute('aria-pressed', String(b.dataset.filter === filter)); });
+            document.querySelectorAll('.filter').forEach(button => {
+                button.querySelector('.filter-count').textContent = String(counts.get(button.dataset.filter) || 0);
+                button.classList.toggle('active', button.dataset.filter === filter);
+                button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+            });
         }
         search.addEventListener('input', apply);
         document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => { filter = button.dataset.filter; apply(); }));
