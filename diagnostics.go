@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -52,6 +53,21 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
 	} else {
 		add("Discovery source", "Existing local record (source unknown)", true)
 	}
+	iconResult := "Not cached"
+	iconOK := validCachedIcon(filepath.Join(a.dir, "icons", id+".jpg"))
+	if iconOK {
+		iconResult = "Icon cached"
+	} else if old.IconError != "" {
+		iconResult = old.IconError
+	} else if validHex(old.IconHash, 40) {
+		iconResult = "Icon hash available, not cached"
+	} else if _, err := a.steam.storeIconHash(ctx, id); err == nil {
+		iconResult = "Community icon hash available, not cached"
+	} else {
+		iconResult = err.Error()
+	}
+	out = append(out, Diagnostic{Name: "Library icon", Result: iconResult, OK: iconOK, Optional: !iconOK})
+
 	old.HasStats = true
 	old.Tracked = true
 	batch, be := a.steam.achievementProgress(ctx, c, []string{id})

@@ -58,6 +58,7 @@ type Game struct {
 	SteamComplete   *bool            `json:"steam_complete,omitempty"`
 	Sets            []AchievementSet `json:"sets,omitempty"`
 	SetsStale       bool             `json:"sets_stale,omitempty"`
+	IconError       string           `json:"icon_error,omitempty"`
 }
 
 type Database struct {

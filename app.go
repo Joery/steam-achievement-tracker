@@ -39,6 +39,8 @@ type SyncState struct {
 	SupportUnknown      int        `json:"support_unknown"`
 	Completed           int        `json:"completed"`
 	ZeroUnlocks         int        `json:"zero_unlocks"`
+	ArtworkRevision     uint64     `json:"artwork_revision"`
+	ArtworkPending      int        `json:"artwork_pending"`
 }
 
 func (s SyncState) ProgressText() string {
@@ -52,22 +54,23 @@ func (s SyncState) ProgressText() string {
 }
 
 type App struct {
-	update        UpdateInfo
-	pending       map[string]bool
-	iconPending   map[string]bool
-	iconSlots     chan struct{}
-	dir           string
-	mu            sync.Mutex
-	config        *Config
-	db            Database
-	ctx           context.Context
-	sessions      map[string]Session
-	loginWindow   time.Time
-	loginAttempts int
-	setupMu       sync.Mutex
-	steam         *SteamClient
-	templates     *template.Template
-	syncState     SyncState
+	update          UpdateInfo
+	pending         map[string]bool
+	iconPending     map[string]bool
+	iconSlots       chan struct{}
+	dir             string
+	mu              sync.Mutex
+	config          *Config
+	db              Database
+	ctx             context.Context
+	sessions        map[string]Session
+	loginWindow     time.Time
+	loginAttempts   int
+	setupMu         sync.Mutex
+	steam           *SteamClient
+	templates       *template.Template
+	syncState       SyncState
+	artworkRevision uint64
 }
 
 func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
@@ -99,8 +102,18 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	for id, g := range a.db.Games {
 		if len(g.Sets) > 0 && !g.SetsStale {
 			g.SteamComplete, _ = steamCompletion(g.Sets)
-			a.db.Games[id] = g
 		}
+		if validAppID(id) {
+			path := filepath.Join(dir, "icons", id+".jpg")
+			if _, err := os.Stat(path); err == nil && !validCachedIcon(path) {
+				_ = os.Remove(path)
+				g.IconAttempt, g.IconError = "", ""
+			}
+			if !validCachedIcon(path) && g.IconError == "" {
+				g.IconAttempt = ""
+			}
+		}
+		a.db.Games[id] = g
 	}
 	a.syncState.LastSync = a.db.LastSync
 	a.syncState.FullSummary = a.db.LastSummary
@@ -146,6 +159,7 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /sync", a.auth(a.refresh))
 	mux.HandleFunc("POST /track", a.auth(a.track))
 	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
+	mux.HandleFunc("POST /refresh-icon", a.auth(a.refreshIcon))
 	mux.HandleFunc("GET /export", a.auth(a.export))
 	mux.HandleFunc("POST /diagnostics", a.auth(a.diagnostics))
 	mux.HandleFunc("POST /hide", a.auth(a.hide))
@@ -446,6 +460,8 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
 	state := a.syncState
+	state.ArtworkRevision = a.artworkRevision
+	state.ArtworkPending = len(a.iconPending)
 	tz, err := time.LoadLocation(a.config.TimeZone)
 	if err != nil {
 		tz = time.UTC
@@ -561,6 +577,8 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		db.Games[id] = g
 	}
 	state := a.syncState
+	state.ArtworkRevision = a.artworkRevision
+	state.ArtworkPending = len(a.iconPending)
 	a.mu.Unlock()
 	tz, e := time.LoadLocation(c.TimeZone)
 	if e != nil {
@@ -602,8 +620,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		if len(g.Sets) < 2 {
 			completedSets = ""
 		}
-		_, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg"))
-		row := GameRow{Game: g, ID: id, Date: displayDate(g.LastAchievement, tz), SortDate: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, SteamStatusClass: steamClass, CompletedSets: completedSets, Percentage: g.Percent(), HasIcon: e == nil}
+		row := GameRow{Game: g, ID: id, Date: displayDate(g.LastAchievement, tz), SortDate: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, SteamStatusClass: steamClass, CompletedSets: completedSets, Percentage: g.Percent(), HasIcon: validAppID(id) && validCachedIcon(filepath.Join(a.dir, "icons", id+".jpg"))}
 		for _, set := range g.Sets {
 			row.SetRows = append(row.SetRows, SetRow{set, displayDate(set.LastCompleted, tz)})
 		}
@@ -740,8 +757,13 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request, s Session) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	http.ServeFile(w, r, filepath.Join(a.dir, "icons", name))
+	path := filepath.Join(a.dir, "icons", name)
+	if !validCachedIcon(path) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeFile(w, r, path)
 }
 
 func (a *App) export(w http.ResponseWriter, r *http.Request, s Session) {
@@ -820,4 +842,25 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/?message=Imported+%d+games", len(rows)), 303)
+}
+
+func (a *App) refreshIcon(w http.ResponseWriter, r *http.Request, s Session) {
+	id := strings.TrimSpace(r.FormValue("id"))
+	if !validAppID(id) {
+		http.Error(w, "Invalid App ID", 400)
+		return
+	}
+	a.mu.Lock()
+	g, exists := a.db.Games[id]
+	a.mu.Unlock()
+	if !exists || !g.Tracked {
+		http.NotFound(w, r)
+		return
+	}
+	a.queueIconMode(id, true, true)
+	view := ""
+	if g.Hidden {
+		view = "&view=hidden"
+	}
+	http.Redirect(w, r, "/?message=Icon+refresh+queued"+view, 303)
 }

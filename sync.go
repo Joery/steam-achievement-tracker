@@ -94,7 +94,7 @@ func (a *App) runSync(c Config, only string) {
 			}
 			if validHex(o.Icon, 40) {
 				if g.IconHash != o.Icon {
-					g.IconAttempt = ""
+					g.IconAttempt, g.IconError = "", ""
 					if !a.iconPending[id] {
 						_ = os.Remove(filepath.Join(a.dir, "icons", id+".jpg"))
 					}
@@ -247,6 +247,7 @@ func (a *App) runSync(c Config, only string) {
 			}
 			g.IconHash = cur.IconHash
 			g.IconAttempt = cur.IconAttempt
+			g.IconError = cur.IconError
 			if g.GameTotal > 0 && g.Known {
 				a.syncState.WithAchievements++
 				if g.MyTotal == 0 {
@@ -324,18 +325,28 @@ func (a *App) schedule() {
 }
 
 func (a *App) queueIcon(id string, force bool) {
-	if a.ctx.Err() != nil {
+	a.queueIconMode(id, force, false)
+}
+
+func (a *App) queueIconMode(id string, force, replace bool) {
+	if a.ctx.Err() != nil || !validAppID(id) {
 		return
 	}
 	a.mu.Lock()
-	g := a.db.Games[id]
-	if a.iconPending[id] {
+	g, exists := a.db.Games[id]
+	if !exists || a.iconPending[id] {
 		a.mu.Unlock()
 		return
 	}
-	if _, e := os.Stat(filepath.Join(a.dir, "icons", id+".jpg")); e == nil {
-		a.mu.Unlock()
-		return
+	path := filepath.Join(a.dir, "icons", id+".jpg")
+	if validCachedIcon(path) {
+		if !replace {
+			a.mu.Unlock()
+			return
+		}
+	} else if _, err := os.Stat(path); err == nil {
+		_ = os.Remove(path)
+		force = true
 	}
 	if t, e := time.Parse(time.RFC3339, g.IconAttempt); !force && e == nil && time.Since(t) < 24*time.Hour {
 		a.mu.Unlock()
@@ -353,12 +364,21 @@ func (a *App) queueIcon(id string, force bool) {
 			return
 		}
 		defer func() { <-a.iconSlots }()
-		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		ctx, cancel := context.WithTimeout(a.ctx, 50*time.Second)
 		defer cancel()
-		a.steam.icon(ctx, a.dir, id, g.IconHash)
+		hash, err := a.steam.fetchIcon(ctx, a.dir, id, g.IconHash, replace)
 		a.mu.Lock()
 		cur := a.db.Games[id]
 		cur.IconAttempt = timestamp(time.Now())
+		if err != nil {
+			cur.IconError = err.Error()
+		} else {
+			if cur.IconHash == g.IconHash || cur.IconHash == "" {
+				cur.IconHash = hash
+			}
+			cur.IconError = ""
+		}
+		a.artworkRevision++
 		a.db.Games[id] = cur
 		delete(a.iconPending, id)
 		if e := a.saveLocked(); e != nil {

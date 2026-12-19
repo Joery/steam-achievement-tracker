@@ -373,7 +373,7 @@ h1 {
 .game-icon {
     width: 32px;
     height: 32px;
-    object-fit: cover;
+    object-fit: contain;
     border-radius: 5px;
     flex: 0 0 32px;
 }

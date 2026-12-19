@@ -78,6 +78,7 @@
     document.querySelectorAll('[data-rename-id]').forEach(button => {
         button.addEventListener('click', () => {
             document.getElementById('rename-id').value = button.dataset.renameId;
+            document.getElementById('refresh-icon-id').value = button.dataset.renameId;
             document.getElementById('rename-name').value = button.dataset.renameName;
             document.getElementById('rename').showModal();
         });
@@ -133,6 +134,7 @@
     const sync = document.getElementById('sync-strip');
     if (sync) {
         let wasRunning = sync.dataset.running === 'true';
+        const initialArtworkRevision = Number(sync.dataset.artworkRevision || 0);
         async function poll() {
             try {
                 const response = await fetch('/api/sync', { cache: 'no-store', credentials: 'same-origin' });
@@ -169,7 +171,8 @@
                         notice.textContent = '';
                     }
                 }
-                if (wasRunning && !status.running) {
+                const artworkChanged = Number(status.artwork_revision || 0) !== initialArtworkRevision && !status.artwork_pending;
+                if (!status.running && (wasRunning || artworkChanged)) {
                     if (!document.querySelector('dialog[open]')) {
                         location.reload();
                         return;

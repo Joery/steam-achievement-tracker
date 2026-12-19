@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -610,7 +612,7 @@ func TestArtworkQueueCachedIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.db.Games["123"] = Game{Name: "Cached", Tracked: true}
-	if err = os.WriteFile(filepath.Join(a.dir, "icons", "123.jpg"), []byte("cached"), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(a.dir, "icons", "123.jpg"), testJPEG(t, 32, 32), 0600); err != nil {
 		t.Fatal(err)
 	}
 	a.queueIcon("123", true)
@@ -697,7 +699,7 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "01/01/2026 00:00:00") || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, "Hidden (1)") || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
 		t.Fatalf("render check failed %d", w.Code)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), []byte("test"), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600)
 	req = httptest.NewRequest("POST", "/hide", strings.NewReader("csrf=csrf&id=101&action=unhide"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
@@ -1133,7 +1135,7 @@ func TestHistoryDiscoveryAndManualMetadata(t *testing.T) {
 	a.config = &Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32), TimeZone: "UTC"}
 	a.db.Games["101"] = Game{Name: "Custom name", NameOverride: true, Tracked: true}
 	for _, id := range []string{"101", "380"} {
-		if err := os.WriteFile(filepath.Join(a.dir, "icons", id+".jpg"), []byte("cached"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(a.dir, "icons", id+".jpg"), testJPEG(t, 32, 32), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1431,5 +1433,71 @@ func TestSteamCompletionAnyRecognizedSet(t *testing.T) {
 				t.Fatalf("status=%v count=%q, want %v %q", got, count, tt.want, tt.count)
 			}
 		})
+	}
+}
+
+func testJPEG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var result bytes.Buffer
+	if err := jpeg.Encode(&result, image.NewRGBA(image.Rect(0, 0, width, height)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return result.Bytes()
+}
+
+type testTransport func(*http.Request) (*http.Response, error)
+
+func (f testTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func testResponse(r *http.Request, code int, data []byte) *http.Response {
+	return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(data)), Request: r}
+}
+
+func TestIconCommunityHashAndSquareCache(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	landscape, square := testJPEG(t, 184, 69), testJPEG(t, 184, 184)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "icons"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var metadataCalls, artworkCalls int
+	client := &SteamClient{base: "https://api.steampowered.com", client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.steampowered.com" {
+			metadataCalls++
+			if r.URL.Path != "/IStoreBrowseService/GetItems/v1/" || r.URL.Query().Get("key") != "" || !strings.Contains(r.URL.Query().Get("input_json"), `"appid":5401810`) {
+				t.Errorf("Unexpected metadata request %s", r.URL.Path)
+			}
+			return testResponse(r, 200, []byte(fmt.Sprintf(`{"response":{"store_items":[{"appid":5401810,"assets":{"community_icon":"%s.jpg"}}]}}`, hash))), nil
+		}
+		artworkCalls++
+		if r.URL.Path != "/community_assets/images/apps/5401810/"+hash+".jpg" || r.URL.RawQuery != "" {
+			t.Errorf("Not a community icon request: %s", r.URL.Path)
+		}
+		if artworkCalls == 1 {
+			return testResponse(r, 200, landscape), nil
+		}
+		return testResponse(r, 200, square), nil
+	})}}
+	got, err := client.fetchIcon(context.Background(), dir, "5401810", "", false)
+	path := filepath.Join(dir, "icons", "5401810.jpg")
+	if err != nil || got != hash || !validCachedIcon(path) || metadataCalls != 1 || artworkCalls != 2 {
+		t.Fatalf("Icon hash=%q, Error=%v, Metadata=%d, Artwork=%d", got, err, metadataCalls, artworkCalls)
+	}
+	got, err = client.fetchIcon(context.Background(), dir, "5401810", hash, true)
+	if err != nil || got != hash || metadataCalls != 2 {
+		t.Fatalf("Refresh failed: %s %v", got, err)
+	}
+	if err := os.WriteFile(path, landscape, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: 1, Games: map[string]Game{"5401810": {Tracked: true, IconAttempt: "2026-01-01T00:00:00Z"}}}, false); err != nil {
+		t.Fatal(err)
+	}
+	app, err := newApp(context.Background(), dir, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) || app.db.Games["5401810"].IconAttempt != "" {
+		t.Fatalf("Old banner not invalidated: %v", err)
 	}
 }

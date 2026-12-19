@@ -66,7 +66,7 @@
                     <small>Tracked but not yet at 100%</small>
                 </button>
             </div>
-            <section class="sync-strip" id="sync-strip" data-running="{{.Sync.Running}}" data-warning="{{.Sync.Warning}}">
+            <section class="sync-strip" id="sync-strip" data-running="{{.Sync.Running}}" data-warning="{{.Sync.Warning}}" data-artwork-revision="{{.Sync.ArtworkRevision}}">
                 <div>
                     <span class="sync-indicator"></span>
                     <strong id="sync-message">{{if .Sync.Message}}{{.Sync.Message}}{{else}}Ready to sync{{end}}</strong>
@@ -310,6 +310,11 @@
                 <input class="form-control mb-2" id="rename-name" name="name" maxlength="250">
                 <p class="form-text">Clear the name to restore original.</p>
                 <button class="btn btn-primary" type="submit">{{template "icon" "pencil"}} Save</button>
+            </form>
+            <form method="post" action="/refresh-icon" class="mt-3">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="id" id="refresh-icon-id">
+                <button class="btn btn-outline-secondary" type="submit">{{template "icon" "arrow-clockwise"}} Refresh icon</button>
             </form>
         </dialog>
         <dialog id="import" class="modal-panel">
