@@ -197,6 +197,9 @@ func avatarKey(p steamProfile) string {
 }
 
 func (a *App) refreshProfile(c Config) {
+	if c.APIKey == "" {
+		return
+	}
 	a.profileMu.Lock()
 	defer a.profileMu.Unlock()
 	ctx, cancel := context.WithTimeout(a.ctx, 25*time.Second)
@@ -209,10 +212,10 @@ func (a *App) refreshProfile(c Config) {
 	path := filepath.Join(a.dir, "avatar.jpg")
 	a.mu.Lock()
 	changed := false
-	if a.config != nil && p.Name != "" && a.config.SteamName != p.Name {
+	if a.config != nil && a.config.APIKey != "" && p.Name != "" && a.config.SteamName != p.Name {
 		next := *a.config
 		next.SteamName = p.Name
-		if err := writeJSON(filepath.Join(a.dir, "config.json"), next, false); err != nil {
+		if err := saveConfig(a.dir, &next, false); err != nil {
 			log.Print("Could not save refreshed Steam profile name: ", err)
 		} else {
 			a.config = &next

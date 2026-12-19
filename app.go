@@ -82,12 +82,8 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		return nil, e
 	}
 	a := &App{dir: dir, db: Database{Version: databaseSchema, Games: map[string]Game{}}, steam: steam, sessions: map[string]Session{}, ctx: ctx, pending: map[string]bool{}, iconPending: map[string]bool{}, iconSlots: make(chan struct{}, 3), scheduleWake: make(chan struct{}, 1)}
-	var c Config
-	migrateConfig := false
-	if e := readJSON(filepath.Join(dir, "config.json"), &c); e == nil {
-		if c.Version != 1 || !validSteamID(c.SteamID) || c.APIKey == "" || !validHex(c.PasswordHash, 64) || !validHex(c.PasswordSalt, 64) {
-			return nil, errors.New("Invalid SAT configuration")
-		}
+	c, migrateConfig, err := loadConfig(dir)
+	if err == nil {
 		if _, e := time.LoadLocation(c.TimeZone); e != nil {
 			return nil, errors.New("Invalid configured time zone")
 		}
@@ -97,8 +93,8 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 			migrateConfig = true
 		}
 		a.config = &c
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return nil, e
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	legacy := struct {
 		Database
@@ -125,9 +121,16 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		migrateConfig = true
 	}
 	if a.config != nil && migrateConfig {
-		if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
-			return nil, fmt.Errorf("Could not migrate configuration: %w", err)
+		if c.APIKey != "" {
+			if err := saveConfig(dir, &c, c.Version == 1); err != nil {
+				return nil, fmt.Errorf("Could not migrate configuration: %w", err)
+			}
+		} else {
+			if err := writeJSON(filepath.Join(dir, "config.json"), c, false); err != nil {
+				return nil, err
+			}
 		}
+		a.config = &c
 	}
 	for id, g := range a.db.Games {
 		g.normalize()
@@ -154,6 +157,10 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	a.syncState.FullSummary = a.db.LastSummary
 	a.syncState.Message = a.db.LastSummary
 	a.syncState.Warning = strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
+	if a.config != nil && a.config.APIKey == "" {
+		a.syncState.Message = credentialNotice
+		a.syncState.Warning = true
+	}
 	a.templates = template.Must(template.ParseFS(webFS, "web/*.html"))
 	return a, nil
 }
@@ -263,10 +270,12 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 	a.mu.Lock()
 	update := a.update
 	profileName := ""
+	keyRequired := false
 	interval := defaultSyncInterval
 	lastSync, nextSync := "", ""
 	if a.config != nil {
 		profileName = a.config.SteamName
+		keyRequired = a.config.APIKey == ""
 		interval = a.config.intervalHours()
 		tz, err := time.LoadLocation(a.config.TimeZone)
 		if err != nil {
@@ -281,8 +290,11 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 		page.Update = update
 		page.SyncInterval = interval
 		page.LastSync, page.NextSync = lastSync, nextSync
-		if page.Settings && profileName != "" {
-			page.SteamName = profileName
+		if page.Settings {
+			page.KeyRequired = keyRequired
+			if profileName != "" {
+				page.SteamName = profileName
+			}
 		}
 		data = page
 	case Dashboard:
@@ -298,7 +310,7 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 type FormPage struct {
 	Update                                                    UpdateInfo
 	Title, CSRF, Error, Profile, TimeZone, SteamName, SteamID string
-	Setup, Settings                                           bool
+	Setup, Settings, KeyRequired                              bool
 	Version                                                   string
 	Diagnostics                                               []Diagnostic
 	TestID                                                    string
@@ -360,7 +372,7 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hours := defaultSyncInterval
-	c := Config{Version: 1, SteamID: id, SteamName: name, APIKey: key, TimeZone: tz, SyncInterval: &hours}
+	c := Config{Version: configSchema, SteamID: id, SteamName: name, APIKey: key, TimeZone: tz, SyncInterval: &hours}
 	owned, e := a.steam.owned(ctx, c)
 	if e != nil {
 		fail(e.Error())
@@ -383,7 +395,7 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setPassword(&c, pw)
-	if e = writeJSON(filepath.Join(a.dir, "config.json"), c, false); e != nil {
+	if e = saveConfig(a.dir, &c, true); e != nil {
 		log.Print(e)
 		fail("Unable to save configuration. Check data volume permissions.")
 		return
@@ -498,7 +510,8 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 		}
 		c.SyncInterval = &hours
 	}
-	if key := strings.TrimSpace(r.FormValue("api_key")); key != "" {
+	key := strings.TrimSpace(r.FormValue("api_key"))
+	if key != "" {
 		if !validHex(key, 32) {
 			fail("Invalid API key format.")
 			return
@@ -508,6 +521,10 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 			fail(e.Error())
 			return
 		}
+	}
+	if c.APIKey == "" {
+		fail("Enter a Steam Web API key to restore sync.")
+		return
 	}
 	changed := false
 	if pw := r.FormValue("password"); pw != "" {
@@ -520,12 +537,17 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 	}
 	a.mu.Lock()
 	c.SteamName = a.config.SteamName
-	if e := writeJSON(filepath.Join(a.dir, "config.json"), c, false); e != nil {
+	recovering := a.config.APIKey == ""
+	if e := saveConfig(a.dir, &c, key != ""); e != nil {
 		a.mu.Unlock()
 		fail("Could not save settings.")
 		return
 	}
 	a.config = &c
+	if recovering {
+		a.syncState.Message = a.db.LastSummary
+		a.syncState.Warning = strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
+	}
 	a.syncRetryAt = time.Time{}
 	if changed {
 		a.sessions = map[string]Session{}
@@ -568,6 +590,13 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if !a.startSync(id) {
+		a.mu.Lock()
+		missing := a.config != nil && a.config.APIKey == ""
+		a.mu.Unlock()
+		if missing {
+			http.Redirect(w, r, "/settings", 303)
+			return
+		}
 		http.Redirect(w, r, "/?message=Sync+already+running", 303)
 		return
 	}

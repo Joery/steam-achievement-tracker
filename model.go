@@ -15,14 +15,15 @@ const databaseSchema = 2
 const defaultSyncInterval = 8
 
 type Config struct {
-	Version      int    `json:"schema_version"`
-	SteamID      string `json:"steam_id"`
-	SteamName    string `json:"steam_name"`
-	APIKey       string `json:"steam_api_key"`
-	PasswordSalt string `json:"password_salt"`
-	PasswordHash string `json:"password_hash"`
-	TimeZone     string `json:"time_zone"`
-	SyncInterval *int   `json:"sync_interval_hours,omitempty"`
+	Version         int    `json:"schema_version"`
+	SteamID         string `json:"steam_id"`
+	SteamName       string `json:"steam_name"`
+	APIKey          string `json:"-"`
+	EncryptedAPIKey string `json:"steam_api_key_encrypted,omitempty"`
+	PasswordSalt    string `json:"password_salt"`
+	PasswordHash    string `json:"password_hash"`
+	TimeZone        string `json:"time_zone"`
+	SyncInterval    *int   `json:"sync_interval_hours,omitempty"`
 }
 
 type AchievementSet struct {

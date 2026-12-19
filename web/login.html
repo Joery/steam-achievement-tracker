@@ -24,6 +24,9 @@
             {{else}}
             <h1>{{.Title}}</h1>
             {{end}}
+            {{if .KeyRequired}}
+            <div class="alert alert-warning" role="alert">Steam API key unavailable. Enter your API key to restore sync.</div>
+            {{end}}
             {{if .Error}}
             <div class="alert alert-danger" role="alert">{{.Error}}</div>
             {{end}}
@@ -93,7 +96,7 @@
                 </section>
                 <div class="mb-3">
                     <label class="form-label" for="api_key">Steam Web API key</label>
-                    <input class="form-control" type="password" id="api_key" name="api_key" autocomplete="off" placeholder="Leave blank to keep current key">
+                    <input class="form-control" type="password" id="api_key" name="api_key" autocomplete="off" placeholder="{{if .KeyRequired}}Enter your Steam API key{{else}}Leave blank to keep current key{{end}}" {{if .KeyRequired}}required{{end}} minlength="32" maxlength="32">
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="password">New password</label>

@@ -22,7 +22,7 @@ func (a *App) startSync(id string) bool {
 }
 
 func (a *App) startSyncLocked(id string) bool {
-	if a.config == nil || a.ctx.Err() != nil {
+	if a.config == nil || a.config.APIKey == "" || a.ctx.Err() != nil {
 		return false
 	}
 	if a.syncState.Running {
@@ -443,7 +443,7 @@ func (a *App) wakeScheduler() {
 }
 
 func (a *App) nextScheduledLocked(now time.Time) (time.Time, bool) {
-	if a.config == nil || a.config.intervalHours() == 0 {
+	if a.config == nil || a.config.APIKey == "" || a.config.intervalHours() == 0 {
 		return time.Time{}, false
 	}
 	due := now
@@ -457,6 +457,9 @@ func (a *App) nextScheduledLocked(now time.Time) (time.Time, bool) {
 }
 
 func (a *App) nextSyncDisplayLocked(tz *time.Location, now time.Time) string {
+	if a.config != nil && a.config.APIKey == "" {
+		return "API key required"
+	}
 	due, enabled := a.nextScheduledLocked(now)
 	if !enabled {
 		return "Disabled"

@@ -16,6 +16,9 @@ type Diagnostic struct {
 }
 
 func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
+	if c.APIKey == "" {
+		return []Diagnostic{{Name: "Steam connection", Result: credentialNotice}}
+	}
 	out := []Diagnostic{}
 	add := func(name, result string, ok bool) { out = append(out, Diagnostic{Name: name, Result: result, OK: ok}) }
 	_, name, e := a.steam.resolve(ctx, c.APIKey, c.SteamID)
