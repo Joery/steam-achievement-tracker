@@ -108,9 +108,6 @@ func (a *App) runSync(c Config, only string) {
 			if validHex(o.Icon, 40) {
 				if g.IconHash != o.Icon {
 					g.IconAttempt, g.IconError = "", ""
-					if !a.iconPending[id] {
-						_ = os.Remove(filepath.Join(a.dir, "icons", id+".jpg"))
-					}
 				}
 				g.IconHash = o.Icon
 			}
@@ -285,7 +282,7 @@ func (a *App) runSync(c Config, only string) {
 		}
 		a.mu.Unlock()
 		if g.Tracked {
-			a.queueIcon(id, only != "")
+			a.queueIcon(id, false)
 		}
 		if only == "" && !successfulPersonal && denied >= 3 {
 			finish(fmt.Sprintf("Sync paused: Personal achievements denied for %d games, %d of %d processed. Test Steam access in Settings.", denied, a.syncSnapshot().Done, len(ids)), false, true)
@@ -371,31 +368,27 @@ func (a *App) schedule() {
 	}
 }
 
-func (a *App) queueIcon(id string, force bool) {
-	a.queueIconMode(id, force, false)
-}
-
-func (a *App) queueIconMode(id string, force, replace bool) {
+func (a *App) queueIcon(id string, refresh bool) {
 	if a.ctx.Err() != nil || !validAppID(id) {
 		return
 	}
 	a.mu.Lock()
 	g, exists := a.db.Games[id]
-	if !exists || a.iconPending[id] {
+	if !exists || !g.Tracked || a.iconPending[id] {
 		a.mu.Unlock()
 		return
 	}
 	path := filepath.Join(a.dir, "icons", id+".jpg")
 	if validCachedIcon(path) {
-		if !replace {
+		if !refresh && g.IconError == "" && (g.IconAttempt != "" || g.IconHash == "") {
 			a.mu.Unlock()
 			return
 		}
 	} else if _, err := os.Stat(path); err == nil {
 		_ = os.Remove(path)
-		force = true
+		refresh = true
 	}
-	if t, e := time.Parse(time.RFC3339, g.IconAttempt); !force && e == nil && time.Since(t) < 24*time.Hour {
+	if t, e := time.Parse(time.RFC3339, g.IconAttempt); !refresh && e == nil && time.Since(t) < 24*time.Hour {
 		a.mu.Unlock()
 		return
 	}
@@ -413,17 +406,20 @@ func (a *App) queueIconMode(id string, force, replace bool) {
 		defer func() { <-a.iconSlots }()
 		ctx, cancel := context.WithTimeout(a.ctx, 50*time.Second)
 		defer cancel()
-		hash, err := a.steam.fetchIcon(ctx, a.dir, id, g.IconHash, replace)
+		hash, err := a.steam.fetchIcon(ctx, a.dir, id, g.IconHash, refresh)
 		a.mu.Lock()
 		cur := a.db.Games[id]
-		cur.IconAttempt = timestamp(time.Now())
-		if err != nil {
-			cur.IconError = err.Error()
-		} else {
-			if cur.IconHash == g.IconHash || cur.IconHash == "" {
-				cur.IconHash = hash
+		changed := cur.IconHash != g.IconHash
+		if !changed {
+			cur.IconAttempt = timestamp(time.Now())
+			if err != nil {
+				cur.IconError = err.Error()
+			} else {
+				if cur.IconHash == "" {
+					cur.IconHash = hash
+				}
+				cur.IconError = ""
 			}
-			cur.IconError = ""
 		}
 		a.artworkRevision++
 		a.db.Games[id] = cur
@@ -432,6 +428,9 @@ func (a *App) queueIconMode(id string, force, replace bool) {
 			log.Print("Icon checkpoint failed: ", e)
 		}
 		a.mu.Unlock()
+		if changed {
+			a.queueIcon(id, false)
+		}
 	}()
 }
 

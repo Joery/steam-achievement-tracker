@@ -78,7 +78,6 @@
     document.querySelectorAll('[data-rename-id]').forEach(button => {
         button.addEventListener('click', () => {
             document.getElementById('rename-id').value = button.dataset.renameId;
-            document.getElementById('refresh-icon-id').value = button.dataset.renameId;
             document.getElementById('rename-name').value = button.dataset.renameName;
             document.getElementById('rename').showModal();
         });

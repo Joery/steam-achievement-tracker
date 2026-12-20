@@ -620,11 +620,11 @@ func TestArtworkQueueCachedIcon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.db.Games["123"] = Game{Name: "Cached", Tracked: true}
+	a.db.Games["123"] = Game{Name: "Cached", Tracked: true, IconAttempt: "2026-01-01T00:00:00Z"}
 	if err = os.WriteFile(filepath.Join(a.dir, "icons", "123.jpg"), testJPEG(t, 32, 32), 0600); err != nil {
 		t.Fatal(err)
 	}
-	a.queueIcon("123", true)
+	a.queueIcon("123", false)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.iconPending) != 0 {
@@ -671,7 +671,7 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	}
 	a.config = &Config{Version: 1, SteamID: "76561198000000000", SteamName: "Example", APIKey: strings.Repeat("a", 32), TimeZone: "Europe/Amsterdam", PasswordHash: strings.Repeat("a", 64), PasswordSalt: strings.Repeat("b", 64)}
 	a.db.LastSync = "2025-12-31T23:00:00Z"
-	a.db.Games["101"] = Game{Name: "Hidden Test", Tracked: true, Known: true, MyTotal: 10, GameTotal: 10, EverCompleted: true, LastCompleted: "2026-01-01"}
+	a.db.Games["101"] = Game{Name: "Hidden Test", IconAttempt: "2026-01-01T00:00:00Z", Tracked: true, Known: true, MyTotal: 10, GameTotal: 10, EverCompleted: true, LastCompleted: "2026-01-01"}
 	a.db.Games["102"] = Game{Name: "Visible Test", Tracked: true, Known: true, MyTotal: 2, GameTotal: 2, LastAchievement: "2025-12-31T23:00:00Z", EverCompleted: true, LastCompleted: "2025-12-31T23:00:00Z"}
 	a.db.Games["103"] = Game{Name: "Z Higher", Known: true, MyTotal: 501, GameTotal: 1000}
 	a.db.Games["104"] = Game{Name: "A Lower", Known: true, MyTotal: 500, GameTotal: 1000}
@@ -1891,13 +1891,13 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 	for _, want := range []string{
 		`class="steam-complete">Completed`, `1/2 sets`, `class="steam-incomplete">Incomplete`,
 		`Base game: 1/1 · 01/01/2025`, `class="empty-year"`, `>2024</th>`,
-		`id="next-sync">Next scheduled sync:`, `class="account-avatar"`, `action="/refresh-icon"`, `</html>`,
+		`id="next-sync">Next scheduled sync:`, `class="account-avatar"`, `title="Refresh"`, `</html>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"0/1 set", "1/1 set", "1 achievement sets"} {
+	for _, unwanted := range []string{"0/1 set", "1/1 set", "1 achievement sets", `action="/refresh-icon"`} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("Redundant single-set label: %q", unwanted)
 		}

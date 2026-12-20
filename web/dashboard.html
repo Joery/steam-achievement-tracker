@@ -138,7 +138,7 @@
                                 <td>
                                     <div class="game-cell">
                                         {{if .HasIcon}}
-                                        <img class="game-icon" src="/icons/{{.ID}}.jpg?v={{.IconAttempt}}" alt="" loading="lazy">
+                                        <img class="game-icon" src="/icons/{{.ID}}.jpg?v={{.IconAttempt}}" {{if .IconError}}title="Icon refresh failed: {{.IconError}}" {{end}}alt="" loading="lazy">
                                         {{else}}
                                         <span class="game-icon placeholder-icon" title="{{if .IconError}}{{.IconError}}{{else}}Icon unavailable{{end}}" aria-label="Icon unavailable">#</span>
                                         {{end}}
@@ -316,11 +316,6 @@
                 <input class="form-control mb-2" id="rename-name" name="name" maxlength="250">
                 <p class="form-text">Clear the name to restore original.</p>
                 <button class="btn btn-primary" type="submit">{{template "icon" "pencil"}} Save</button>
-            </form>
-            <form method="post" action="/refresh-icon" class="mt-3">
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <input type="hidden" name="id" id="refresh-icon-id">
-                <button class="btn btn-outline-secondary" type="submit">{{template "icon" "arrow-clockwise"}} Refresh icon</button>
             </form>
         </dialog>
         <dialog id="import" class="modal-panel">

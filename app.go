@@ -211,7 +211,6 @@ func (a *App) router() http.Handler {
 	mux.HandleFunc("POST /track", a.auth(a.track))
 	mux.HandleFunc("GET /icons/{file}", a.auth(a.serveIcon))
 	mux.HandleFunc("GET /avatar.jpg", a.auth(a.serveAvatar))
-	mux.HandleFunc("POST /refresh-icon", a.auth(a.refreshIcon))
 	mux.HandleFunc("GET /export", a.auth(a.export))
 	mux.HandleFunc("POST /diagnostics", a.auth(a.diagnostics))
 	mux.HandleFunc("POST /hide", a.auth(a.hide))
@@ -589,6 +588,9 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Error(w, "Invalid App ID", 400)
 		return
 	}
+	if id != "" {
+		a.queueIcon(id, true)
+	}
 	if !a.startSync(id) {
 		a.mu.Lock()
 		missing := a.config != nil && a.config.APIKey == ""
@@ -639,8 +641,9 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Error(w, "Could not save tracking list", 500)
 		return
 	}
-	a.queueIcon(id, true)
-	a.startSync(id)
+	if !a.startSync(id) {
+		a.queueIcon(id, false)
+	}
 	http.Redirect(w, r, "/", 303)
 }
 
@@ -842,7 +845,7 @@ func (a *App) hide(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if !g.Hidden {
-		a.queueIcon(id, true)
+		a.queueIcon(id, false)
 		http.Redirect(w, r, "/?message=Game+restored", 303)
 		return
 	}
@@ -940,27 +943,6 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/?message=Imported+%d+games", len(rows)), 303)
-}
-
-func (a *App) refreshIcon(w http.ResponseWriter, r *http.Request, s Session) {
-	id := strings.TrimSpace(r.FormValue("id"))
-	if !validAppID(id) {
-		http.Error(w, "Invalid App ID", 400)
-		return
-	}
-	a.mu.Lock()
-	g, exists := a.db.Games[id]
-	a.mu.Unlock()
-	if !exists || !g.Tracked {
-		http.NotFound(w, r)
-		return
-	}
-	a.queueIconMode(id, true, true)
-	view := ""
-	if g.Hidden {
-		view = "&view=hidden"
-	}
-	http.Redirect(w, r, "/?message=Icon+refresh+queued"+view, 303)
 }
 
 func (a *App) serveAvatar(w http.ResponseWriter, r *http.Request, s Session) {
