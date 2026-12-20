@@ -138,14 +138,14 @@
                                 <td>
                                     <div class="game-cell">
                                         {{if .HasIcon}}
-                                        <img class="game-icon" src="/icons/{{.ID}}.jpg" alt="" loading="lazy">
+                                        <img class="game-icon" src="/icons/{{.ID}}.jpg?v={{.IconAttempt}}" alt="" loading="lazy">
                                         {{else}}
-                                        <span class="game-icon placeholder-icon" aria-hidden="true">#</span>
+                                        <span class="game-icon placeholder-icon" title="{{if .IconError}}{{.IconError}}{{else}}Icon unavailable{{end}}" aria-label="Icon unavailable">#</span>
                                         {{end}}
                                         <div>
                                             <a class="game-name" href="https://steamcommunity.com/profiles/{{$.SteamID}}/achievements/{{.ID}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a>
                                             {{if .Error}}
-                                            <small class="game-note text-warning" title="{{.Error}}">Stale / unavailable</small>
+                                            <small class="game-note text-warning" title="{{.Error}}">Unavailable data</small>
                                             {{else if .Warning}}
                                             <small class="game-note text-warning" title="{{.Warning}}">Partial data</small>
                                             {{end}}
@@ -176,7 +176,7 @@
                                 <td>
                                     <span class="status-pill {{.StatusClass}}">{{.StatusLabel}}</span>
                                 </td>
-                                <td class="steam-status">
+                                <td class="steam-status" title="Steam-recognized game completion">
                                     <span class="steam-{{.SteamStatusClass}}">{{.SteamStatus}}</span>
                                     {{if .CompletedSets}}
                                     <small class="steam-set-count">{{.CompletedSets}}</small>
