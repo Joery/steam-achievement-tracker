@@ -83,32 +83,32 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
 	} else {
 		out = append(out, Diagnostic{Name: "Batch progress (optional)", Result: "No record returned", Optional: true})
 	}
-	modern, me := a.steam.modernStatsWithProgress(ctx, c, id, old, hint)
+	modern, me := a.steam.modernAchievementStats(ctx, c, id, old, hint)
 	if me != nil {
 		add("Primary GetUserAchievements", me.Error(), false)
 	} else {
 		add("Primary GetUserAchievements", fmt.Sprintf("%d/%d achievements · %d sets", modern.MyTotal, modern.GameTotal, len(modern.Sets)), modern.Known && modern.GameTotal > 0)
 	}
 	modernOK := me == nil && modern.Known && modern.GameTotal > 0
-	var legacy Game
-	legacyOK := false
+	var fallback Game
+	fallbackOK := false
 	if modernOK {
-		out = append(out, Diagnostic{Name: "Legacy GetPlayerAchievements", Result: "Not needed: Primary API succeeded", Optional: true})
+		out = append(out, Diagnostic{Name: "Fallback GetPlayerAchievements", Result: "Not needed: Primary API succeeded", Optional: true})
 	} else {
-		var le error
-		legacy, le = a.steam.stats(ctx, c, id, old)
-		if le == nil && legacy.MyTotal == 0 && ((hint != nil && hint.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
-			le = fmt.Errorf("Zero would contradict known unlocks")
+		var fallbackErr error
+		fallback, fallbackErr = a.steam.fallbackAchievementStats(ctx, c, id, old)
+		if fallbackErr == nil && fallback.MyTotal == 0 && ((hint != nil && hint.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
+			fallbackErr = fmt.Errorf("Zero would contradict known unlocks")
 		}
-		legacyOK = le == nil && legacy.Known && legacy.GameTotal > 0
-		if le != nil {
-			add("Legacy GetPlayerAchievements", le.Error(), false)
+		fallbackOK = fallbackErr == nil && fallback.Known && fallback.GameTotal > 0
+		if fallbackErr != nil {
+			add("Fallback GetPlayerAchievements", fallbackErr.Error(), false)
 		} else {
-			add("Legacy GetPlayerAchievements", fmt.Sprintf("%d/%d achievements", legacy.MyTotal, legacy.GameTotal), legacyOK)
+			add("Fallback GetPlayerAchievements", fmt.Sprintf("%d/%d achievements", fallback.MyTotal, fallback.GameTotal), fallbackOK)
 		}
 	}
-	if modernOK || legacyOK {
-		g := legacy
+	if modernOK || fallbackOK {
+		g := fallback
 		if modernOK {
 			g = modern
 		}

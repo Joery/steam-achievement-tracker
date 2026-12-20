@@ -130,7 +130,7 @@ func TestSetupAndAuthentication(t *testing.T) {
 	}
 }
 
-func TestLegacyPartialCounts(t *testing.T) {
+func TestFallbackPartialCounts(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
@@ -143,7 +143,7 @@ func TestLegacyPartialCounts(t *testing.T) {
 	}))
 	defer server.Close()
 	s := &SteamClient{base: server.URL, client: server.Client()}
-	g, e := s.stats(context.Background(), Config{}, "123", Game{})
+	g, e := s.fallbackAchievementStats(context.Background(), Config{}, "123", Game{})
 	if e == nil || !g.HasTotal() || g.GameTotal != 2 || g.HasUnlocked() || g.Complete() {
 		t.Fatalf("Unexpected partial stats: %+v, %v", g, e)
 	}
@@ -202,23 +202,23 @@ func TestCompletionLifecycle(t *testing.T) {
 	s := &SteamClient{base: server.URL, client: server.Client()}
 	c := Config{APIKey: "test", SteamID: "76561198000000000"}
 	ctx := context.Background()
-	g, e := s.stats(ctx, c, "123", Game{})
+	g, e := s.fallbackAchievementStats(ctx, c, "123", Game{})
 	if e != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.GameTotal != 1 || g.LastCompleted != "2025-01-01T00:00:00Z" {
 		t.Fatalf("Initial: %+v %v", g, e)
 	}
 	stage.Store(1)
-	g, e = s.stats(ctx, c, "123", g)
+	g, e = s.fallbackAchievementStats(ctx, c, "123", g)
 	if e != nil || g.Status() != "Recomplete" || g.GameTotal != 2 || g.MyTotal != 1 || g.LastCompleted != "2025-01-01T00:00:00Z" {
 		t.Fatalf("Reopened: %+v %v", g, e)
 	}
 	stage.Store(2)
-	g, e = s.stats(ctx, c, "123", g)
+	g, e = s.fallbackAchievementStats(ctx, c, "123", g)
 	if e != nil || !g.Complete() || g.LastCompleted != "2026-01-01T00:00:00Z" {
 		t.Fatalf("Recompleted: %+v %v", g, e)
 	}
 	stage.Store(3)
 	prior := g
-	g, e = s.stats(ctx, c, "123", g)
+	g, e = s.fallbackAchievementStats(ctx, c, "123", g)
 	if e == nil || g.GameTotal != prior.GameTotal || g.MyTotal != prior.MyTotal {
 		t.Fatalf("Failure not preserved: %+v %v", g, e)
 	}
@@ -341,7 +341,7 @@ func TestUnavailablePersonalAchievements(t *testing.T) {
 	}))
 	defer server.Close()
 	s := &SteamClient{base: server.URL, client: server.Client()}
-	g, e := s.stats(context.Background(), Config{}, "123", Game{})
+	g, e := s.fallbackAchievementStats(context.Background(), Config{}, "123", Game{})
 	if e == nil || !g.HasTotal() || g.GameTotal != 2 || g.HasUnlocked() || g.Complete() {
 		t.Fatalf("Unexpected partial stats: %+v, %v", g, e)
 	}
@@ -460,7 +460,7 @@ func TestHTTPExport(t *testing.T) {
 
 func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 	var stage atomic.Int32
-	legacyCalls := atomic.Int32{}
+	fallbackCalls := atomic.Int32{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/IPlayerService/GetGameAchievements/v1/":
@@ -483,7 +483,7 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 		case "/ISteamUserStats/GetSchemaForGame/v2/":
 			fmt.Fprint(w, `{"game":{"gameName":"Example","availableGameStats":{"achievements":[{"name":"base-a"},{"name":"base-b"},{"name":"dlc-a"}]}}}`)
 		case "/ISteamUserStats/GetPlayerAchievements/v1/":
-			legacyCalls.Add(1)
+			fallbackCalls.Add(1)
 			w.WriteHeader(403)
 			fmt.Fprint(w, "Private profile")
 		default:
@@ -494,13 +494,13 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 	s := &SteamClient{base: server.URL, client: server.Client()}
 	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
 	old := Game{Name: "Example", Tracked: true, EverCompleted: true, LastCompleted: "2025-01-01"}
-	g, e := s.preferredStats(context.Background(), c, "123", old, true)
+	g, e := s.achievementStats(context.Background(), c, "123", old, nil)
 	official, _ := g.OfficialStatus()
-	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || official == nil || !*official || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2025-01-01T00:00:00Z" || legacyCalls.Load() != 0 {
+	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || official == nil || !*official || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2025-01-01T00:00:00Z" || fallbackCalls.Load() != 0 {
 		t.Fatalf("Modern: %+v %v", g, e)
 	}
 	stage.Store(1)
-	g, e = s.preferredStats(context.Background(), c, "123", g, true)
+	g, e = s.achievementStats(context.Background(), c, "123", g, nil)
 	if e != nil || !g.Complete() || g.LastCompleted != "2026-01-01T00:00:00Z" {
 		t.Fatalf("Completion: %+v %v", g, e)
 	}
@@ -510,8 +510,8 @@ func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
 	}
 	stage.Store(2)
 	prev := g
-	g, e = s.preferredStats(context.Background(), c, "123", prev, true)
-	if !forbidden(e) || g.MyTotal != prev.MyTotal || legacyCalls.Load() != 1 {
+	g, e = s.achievementStats(context.Background(), c, "123", prev, nil)
+	if !forbidden(e) || g.MyTotal != prev.MyTotal || fallbackCalls.Load() != 1 {
 		t.Fatalf("Fallback failure: %+v %v", g, e)
 	}
 }
@@ -556,7 +556,7 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
 	w := httptest.NewRecorder()
 	a.router().ServeHTTP(w, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Legacy GetPlayerAchievements") || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback GetPlayerAchievements") || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -609,7 +609,7 @@ func TestNoAchievementsSkipsPersonalAndGlobal(t *testing.T) {
 	}))
 	defer server.Close()
 	s := &SteamClient{base: server.URL, client: server.Client()}
-	g, e := s.stats(context.Background(), Config{}, "123", Game{})
+	g, e := s.fallbackAchievementStats(context.Background(), Config{}, "123", Game{})
 	if e != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
 		t.Fatalf("%+v %v", g, e)
 	}
@@ -929,7 +929,7 @@ func TestDataDirectoryPermissions(t *testing.T) {
 }
 
 func TestPrimaryProviderPerGame(t *testing.T) {
-	var userCalls, legacyCalls atomic.Int32
+	var userCalls, fallbackCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			AppID uint32 `json:"appid"`
@@ -959,7 +959,7 @@ func TestPrimaryProviderPerGame(t *testing.T) {
 		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
 			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
 		case "/ISteamUserStats/GetPlayerAchievements/v1/":
-			legacyCalls.Add(1)
+			fallbackCalls.Add(1)
 			w.WriteHeader(403)
 		default:
 			w.WriteHeader(404)
@@ -973,8 +973,8 @@ func TestPrimaryProviderPerGame(t *testing.T) {
 	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC", APIKey: strings.Repeat("a", 32)}
 	a.runSync(*a.config, "")
 	first, second := a.db.Games["101"], a.db.Games["102"]
-	if first.Known || !strings.Contains(first.Error, "Modern:") || !strings.Contains(first.Error, "Legacy:") || !second.Known || second.MyTotal != 1 || second.GameTotal != 2 || userCalls.Load() != 2 || legacyCalls.Load() != 1 || a.syncSnapshot().ZeroUnlocks != 1 {
-		t.Fatalf("Primary provider: %+v %+v, calls %d/%d", first, second, userCalls.Load(), legacyCalls.Load())
+	if first.Known || !strings.Contains(first.Error, "Modern:") || !strings.Contains(first.Error, "Fallback:") || !second.Known || second.MyTotal != 1 || second.GameTotal != 2 || userCalls.Load() != 2 || fallbackCalls.Load() != 1 || a.syncSnapshot().ZeroUnlocks != 1 {
+		t.Fatalf("Primary provider: %+v %+v, calls %d/%d", first, second, userCalls.Load(), fallbackCalls.Load())
 	}
 }
 
@@ -998,7 +998,7 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			legacyCalls := atomic.Int32{}
+			fallbackCalls := atomic.Int32{}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/IPlayerService/GetGameAchievements/v1/":
@@ -1010,7 +1010,7 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 				case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
 					fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`)
 				case "/ISteamUserStats/GetPlayerAchievements/v1/":
-					legacyCalls.Add(1)
+					fallbackCalls.Add(1)
 					w.WriteHeader(403)
 					fmt.Fprint(w, `{"playerstats":{"Error":"Profile is not public","success":false}}`)
 				default:
@@ -1019,12 +1019,12 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 			}))
 			defer server.Close()
 			s := &SteamClient{base: server.URL, client: server.Client()}
-			g, err := s.preferredStatsWithProgress(context.Background(), Config{}, "123", tt.old, true, tt.hint)
+			g, err := s.achievementStats(context.Background(), Config{}, "123", tt.old, tt.hint)
 			if tt.ok {
-				if err != nil || !g.Known || g.MyTotal != 0 || g.GameTotal != 2 || g.Tracked || g.Complete() || legacyCalls.Load() != 0 {
-					t.Fatalf("Expected confirmed 0/2 without legacy call: %+v, %v", g, err)
+				if err != nil || !g.Known || g.MyTotal != 0 || g.GameTotal != 2 || g.Tracked || g.Complete() || fallbackCalls.Load() != 0 {
+					t.Fatalf("Expected confirmed 0/2 without fallback call: %+v, %v", g, err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "Modern:") || !strings.Contains(err.Error(), "Legacy:") || !forbidden(err) || g.MyTotal != tt.old.MyTotal {
+			} else if err == nil || !strings.Contains(err.Error(), "Modern:") || !strings.Contains(err.Error(), "Fallback:") || !forbidden(err) || g.MyTotal != tt.old.MyTotal {
 				t.Fatalf("Expected both errors and preserved counts: %+v, %v", g, err)
 			}
 		})
@@ -1067,7 +1067,7 @@ func TestVerifiedEmptySchemaWithBatchHint(t *testing.T) {
 	}))
 	defer server.Close()
 	s := &SteamClient{base: server.URL, client: server.Client()}
-	g, err := s.preferredStatsWithProgress(context.Background(), Config{}, "123", Game{}, true, &AchievementProgress{Total: 0})
+	g, err := s.achievementStats(context.Background(), Config{}, "123", Game{}, &AchievementProgress{Total: 0})
 	if err != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
 		t.Fatalf("Expected confirmed empty schema: %+v, %v, calls=%d", g, err, calls.Load())
 	}
@@ -1192,9 +1192,9 @@ func TestRenameAndAssetRoutes(t *testing.T) {
 	}
 }
 
-func TestDiagnosticsDoNotUseStaleCountsOrUnneededLegacy(t *testing.T) {
+func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	var fail atomic.Bool
-	var legacyCalls atomic.Int32
+	var fallbackCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ISteamUser/GetPlayerSummaries/v2/":
@@ -1216,7 +1216,7 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededLegacy(t *testing.T) {
 		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
 			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`)
 		case "/ISteamUserStats/GetPlayerAchievements/v1/":
-			legacyCalls.Add(1)
+			fallbackCalls.Add(1)
 			w.WriteHeader(403)
 		default:
 			w.WriteHeader(404)
@@ -1230,12 +1230,12 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededLegacy(t *testing.T) {
 	a.db.Games["101"] = Game{Name: "Example", Known: true, MyTotal: 1, GameTotal: 2}
 	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
 	report := a.diagnose(context.Background(), c, "101")
-	if legacyCalls.Load() != 0 {
-		t.Fatal("Legacy called after primary success")
+	if fallbackCalls.Load() != 0 {
+		t.Fatal("Fallback called after primary success")
 	}
 	for _, d := range report {
-		if d.Name == "Legacy GetPlayerAchievements" && !d.Optional {
-			t.Fatal("Legacy failure incorrectly presented as required")
+		if d.Name == "Fallback GetPlayerAchievements" && !d.Optional {
+			t.Fatal("Fallback failure incorrectly presented as required")
 		}
 	}
 	fail.Store(true)

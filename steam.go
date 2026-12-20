@@ -105,10 +105,6 @@ func safeDetail(raw, key string) string {
 }
 
 func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst any) error {
-	return s.request(ctx, http.MethodGet, path, q, dst)
-}
-
-func (s *SteamClient) request(ctx context.Context, method, path string, q url.Values, dst any) error {
 	var last error
 	q.Set("format", "json")
 	q.Set("cachebuster", strconv.FormatInt(time.Now().UnixNano(), 10))
@@ -116,19 +112,9 @@ func (s *SteamClient) request(ctx context.Context, method, path string, q url.Va
 		if e := s.pace(ctx); e != nil {
 			return e
 		}
-		endpoint := s.base + path
-		var body io.Reader
-		if method == http.MethodPost {
-			body = strings.NewReader(q.Encode())
-		} else {
-			endpoint += "?" + q.Encode()
-		}
-		req, e := http.NewRequestWithContext(ctx, method, endpoint, body)
+		req, e := http.NewRequestWithContext(ctx, http.MethodGet, s.base+path+"?"+q.Encode(), nil)
 		if e != nil {
 			return errors.New("Could not create Steam request")
-		}
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", "SteamAchievementTracker/"+version)
@@ -326,7 +312,7 @@ type globalResponse struct {
 	} `json:"achievementpercentages"`
 }
 
-func (s *SteamClient) stats(ctx context.Context, c Config, id string, old Game) (Game, error) {
+func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id string, old Game) (Game, error) {
 	var global globalResponse
 	var schema schemaResponse
 	var player playerResponse

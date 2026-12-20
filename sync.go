@@ -210,7 +210,7 @@ func (a *App) runSync(c Config, only string) {
 		if p, ok := progress[id]; ok {
 			hint = &p
 		}
-		g, e := a.steam.preferredStatsWithProgress(a.ctx, c, id, old, true, hint)
+		g, e := a.steam.achievementStats(a.ctx, c, id, old, hint)
 		if placeholderName(g.Name, id) && !g.NameOverride && (g.Tracked || g.GameTotal > 0) {
 			if name, err := a.steam.gameName(a.ctx, c, id); err == nil {
 				g.Name = name
