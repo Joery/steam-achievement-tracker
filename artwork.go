@@ -253,3 +253,28 @@ func (a *App) refreshProfile(c Config) {
 		}
 	}
 }
+
+func (a *App) serveIcon(w http.ResponseWriter, r *http.Request, s Session) {
+	name := r.PathValue("file")
+	if !strings.HasSuffix(name, ".jpg") || !validAppID(strings.TrimSuffix(name, ".jpg")) {
+		http.NotFound(w, r)
+		return
+	}
+	path := filepath.Join(a.dir, "icons", name)
+	if !validCachedIcon(path) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeFile(w, r, path)
+}
+
+func (a *App) serveAvatar(w http.ResponseWriter, r *http.Request, s Session) {
+	path := filepath.Join(a.dir, "avatar.jpg")
+	if !validCachedIcon(path) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeFile(w, r, path)
+}
