@@ -77,7 +77,7 @@
                     <label class="form-label" for="timezone">Time zone</label>
                     <input class="form-control" id="timezone" name="timezone" value="{{.TimeZone}}" list="timezones" placeholder="Search or choose a time zone" required>
                 </div>
-                <section class="drawer-section settings-schedule mb-3">
+                <section class="drawer-section mb-3">
                     <h3>Synchronization</h3>
                     <label class="form-label" for="sync-interval">Automatic sync interval</label>
                     <select class="form-select" id="sync-interval" name="sync_interval_hours">
@@ -121,7 +121,7 @@
                     <button type="submit" class="btn btn-outline-secondary w-100" id="test-connection">{{template "icon" "arrow-clockwise"}} <span id="test-connection-label">Test</span></button>
                 </form>
                 {{if .Diagnostics}}
-                <div class="diagnostics mt-3" aria-live="polite">
+                <div class="mt-3" aria-live="polite">
                     {{range .Diagnostics}}
                     <div class="diag-result">
                         <strong>{{.Name}} <span class="{{if .OK}}diag-ok{{else if .Optional}}muted{{else}}diag-warning{{end}}">{{if .OK}}OK{{else if .Optional}}Optional{{else}}Unavailable{{end}}</span></strong>
@@ -141,7 +141,9 @@
                 <button type="submit" class="btn btn-primary w-100">Sign in</button>
             </form>
             {{end}}
+            {{if or .Setup .Settings}}
             <datalist id="timezones"></datalist>
+            {{end}}
             {{template "footer" .}}
         </main>
     </body>

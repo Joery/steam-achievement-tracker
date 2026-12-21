@@ -153,8 +153,6 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		}
 	}
 	cleanupData(dir, a.db.Games, dbExists)
-	a.syncState.LastSync = a.db.LastSync
-	a.syncState.FullSummary = a.db.LastSummary
 	a.syncState.Message = a.db.LastSummary
 	a.syncState.Warning = strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
 	if a.config != nil && a.config.APIKey == "" {
@@ -267,39 +265,29 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.
 
 func (a *App) render(w http.ResponseWriter, name string, data any) {
 	a.mu.Lock()
-	update := a.update
-	profileName := ""
-	keyRequired := false
-	interval := defaultSyncInterval
-	lastSync, nextSync := "", ""
-	if a.config != nil {
-		profileName = a.config.SteamName
-		keyRequired = a.config.APIKey == ""
-		interval = a.config.intervalHours()
-		tz, err := time.LoadLocation(a.config.TimeZone)
-		if err != nil {
-			tz = time.UTC
-		}
-		lastSync = displayTime(a.db.LastSync, tz)
-		nextSync = a.nextSyncDisplayLocked(tz, time.Now())
-	}
-	a.mu.Unlock()
 	switch page := data.(type) {
 	case FormPage:
-		page.Update = update
-		page.SyncInterval = interval
-		page.LastSync, page.NextSync = lastSync, nextSync
-		if page.Settings {
-			page.KeyRequired = keyRequired
-			if profileName != "" {
-				page.SteamName = profileName
+		page.Update = a.update
+		page.SyncInterval = defaultSyncInterval
+		if page.Settings && a.config != nil {
+			page.KeyRequired = a.config.APIKey == ""
+			page.SyncInterval = a.config.intervalHours()
+			if a.config.SteamName != "" {
+				page.SteamName = a.config.SteamName
 			}
+			tz, err := time.LoadLocation(a.config.TimeZone)
+			if err != nil {
+				tz = time.UTC
+			}
+			page.LastSync = displayTime(a.db.LastSync, tz)
+			page.NextSync = a.nextSyncDisplayLocked(tz, time.Now())
 		}
 		data = page
 	case Dashboard:
-		page.Update = update
+		page.Update = a.update
 		data = page
 	}
+	a.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if e := a.templates.ExecuteTemplate(w, name, data); e != nil {
 		log.Print("Render error: ", e)
@@ -561,16 +549,13 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 
 func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
-	state := a.syncState
-	state.ArtworkRevision = a.artworkRevision
-	state.ArtworkPending = len(a.iconPending)
+	state := a.syncSnapshotLocked()
 	tz, err := time.LoadLocation(a.config.TimeZone)
 	if err != nil {
 		tz = time.UTC
 	}
-	state.LastSync = displayTime(a.db.LastSync, tz)
+	state.LastSync = displayTime(state.LastSync, tz)
 	state.NextSync = a.nextSyncDisplayLocked(tz, time.Now())
-	state.Update = a.update
 	a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
@@ -669,11 +654,11 @@ type SuggestionGroup struct {
 
 type Dashboard struct {
 	Update                                               UpdateInfo
-	HiddenRows, AllRows                                  []GameRow
+	AllRows                                              []GameRow
 	HiddenCount                                          int
 	SuggestionGroups                                     []SuggestionGroup
 	CSRF, SteamID, SteamName, Version, LastSync, Message string
-	Rows, Suggestions                                    []GameRow
+	Rows                                                 []GameRow
 	Years                                                []YearStat
 	Undated, YearGames, YearExtraSets                    int
 	Completed, Recomplete, InProgress, Unknown           int
@@ -690,9 +675,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	for id, g := range a.db.Games {
 		db.Games[id] = g
 	}
-	state := a.syncState
-	state.ArtworkRevision = a.artworkRevision
-	state.ArtworkPending = len(a.iconPending)
+	state := a.syncSnapshotLocked()
 	tz, e := time.LoadLocation(c.TimeZone)
 	if e != nil {
 		tz = time.UTC
@@ -701,7 +684,14 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Unlock()
 	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: displayTime(db.LastSync, tz), NextSync: nextSync, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
 	d.Years, d.Undated, d.YearGames, d.YearExtraSets = annualStatsWithYears(db, tz, time.Now())
+	var hiddenRows, suggestions []GameRow
 	for id, g := range db.Games {
+		if !g.Hidden && !g.Tracked {
+			if g.HasTotal() && g.GameTotal > 0 {
+				suggestions = append(suggestions, GameRow{Game: g, ID: id, Percentage: g.Percent()})
+			}
+			continue
+		}
 		status := g.Status()
 		cl := "secondary"
 		switch status {
@@ -725,33 +715,30 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 			completedSets = ""
 		}
 		row := GameRow{Game: g, ID: id, Date: displayDate(g.LastAchievement, tz), SortDate: formatDate(g.LastAchievement, tz), StatusLabel: status, StatusClass: cl, SteamStatus: steamStatus, SteamStatusClass: steamClass, CompletedSets: completedSets, Percentage: g.Percent(), HasIcon: validAppID(id) && validCachedIcon(filepath.Join(a.dir, "icons", id+".jpg"))}
-		for _, set := range g.Sets {
-			row.SetRows = append(row.SetRows, SetRow{set, displayDate(set.LastCompleted, tz)})
+		if len(g.Sets) > 1 {
+			for _, set := range g.Sets {
+				row.SetRows = append(row.SetRows, SetRow{set, displayDate(set.LastCompleted, tz)})
+			}
 		}
 		if g.Hidden {
-			d.HiddenRows = append(d.HiddenRows, row)
-			d.HiddenCount++
+			hiddenRows = append(hiddenRows, row)
 			continue
 		}
-		if g.Tracked {
-			d.Rows = append(d.Rows, row)
-			switch status {
-			case "Completed":
-				d.Completed++
-			case "Recomplete":
-				d.Recomplete++
-			case "In progress":
-				d.InProgress++
-			default:
-				d.Unknown++
-			}
-		} else if g.HasTotal() && g.GameTotal > 0 {
-			d.Suggestions = append(d.Suggestions, row)
+		d.Rows = append(d.Rows, row)
+		switch status {
+		case "Completed":
+			d.Completed++
+		case "Recomplete":
+			d.Recomplete++
+		case "In progress":
+			d.InProgress++
+		default:
+			d.Unknown++
 		}
 	}
 	sort.Slice(d.Rows, func(i, j int) bool { return strings.ToLower(d.Rows[i].Name) < strings.ToLower(d.Rows[j].Name) })
-	sort.Slice(d.Suggestions, func(i, j int) bool {
-		x, y := d.Suggestions[i], d.Suggestions[j]
+	sort.Slice(suggestions, func(i, j int) bool {
+		x, y := suggestions[i], suggestions[j]
 		if x.Known != y.Known {
 			return x.Known
 		}
@@ -761,14 +748,15 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 				return a > b
 			}
 		}
-		return strings.ToLower(d.Suggestions[i].Name) < strings.ToLower(d.Suggestions[j].Name)
+		return strings.ToLower(suggestions[i].Name) < strings.ToLower(suggestions[j].Name)
 	})
-	sort.Slice(d.HiddenRows, func(i, j int) bool {
-		return strings.ToLower(d.HiddenRows[i].Name) < strings.ToLower(d.HiddenRows[j].Name)
+	sort.Slice(hiddenRows, func(i, j int) bool {
+		return strings.ToLower(hiddenRows[i].Name) < strings.ToLower(hiddenRows[j].Name)
 	})
-	d.AllRows = append(append([]GameRow{}, d.Rows...), d.HiddenRows...)
+	d.HiddenCount = len(hiddenRows)
+	d.AllRows = append(append([]GameRow{}, d.Rows...), hiddenRows...)
 	groups := []SuggestionGroup{{Title: "In progress"}, {Title: "Not started"}, {Title: "Achievement data unavailable"}}
-	for _, row := range d.Suggestions {
+	for _, row := range suggestions {
 		n := 0
 		if !row.Known {
 			n = 2

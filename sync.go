@@ -39,7 +39,7 @@ func (a *App) startSyncLocked(id string) bool {
 	} else if id != "" {
 		msg = "Syncing " + a.db.Games[id].Name
 	}
-	a.syncState = SyncState{Running: true, Message: msg, LastSync: a.db.LastSync, FullSummary: a.db.LastSummary, Initial: id == "" && a.db.LastSync == "", Individual: id != ""}
+	a.syncState = SyncState{Running: true, Message: msg, Initial: id == "" && a.db.LastSync == "", Individual: id != ""}
 	go a.runSync(c, id)
 	return true
 }
@@ -52,10 +52,8 @@ func (a *App) runSync(c Config, only string) {
 		a.syncState.Warning = warning
 		if only == "" {
 			a.db.LastSummary = msg
-			a.syncState.FullSummary = msg
 			if complete {
 				a.db.LastSync = timestamp(time.Now())
-				a.syncState.LastSync = a.db.LastSync
 				a.syncRetryAt = time.Time{}
 			} else {
 				a.syncRetryAt = time.Now().Add(syncRetryDelay)
@@ -76,7 +74,7 @@ func (a *App) runSync(c Config, only string) {
 		}
 		if next != "" {
 			c := *a.config
-			a.syncState = SyncState{Running: true, Message: "Syncing queued game " + a.db.Games[next].Name, LastSync: a.db.LastSync, FullSummary: a.db.LastSummary, Individual: true}
+			a.syncState = SyncState{Running: true, Message: "Syncing queued game " + a.db.Games[next].Name, Individual: true}
 			go a.runSync(c, next)
 		}
 		a.mu.Unlock()
@@ -310,7 +308,21 @@ func (a *App) runSync(c Config, only string) {
 	finish(fmt.Sprintf("%s: %d games · %d with achievements · %d without achievements · %d unknown", prefix, st.Done, st.WithAchievements, st.NoAchievements, unknown), true, warning)
 }
 
-func (a *App) syncSnapshot() SyncState { a.mu.Lock(); defer a.mu.Unlock(); return a.syncState }
+func (a *App) syncSnapshot() SyncState {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.syncSnapshotLocked()
+}
+
+func (a *App) syncSnapshotLocked() SyncState {
+	state := a.syncState
+	state.LastSync = a.db.LastSync
+	state.FullSummary = a.db.LastSummary
+	state.ArtworkRevision = a.artworkRevision
+	state.ArtworkPending = len(a.iconPending)
+	state.Update = a.update
+	return state
+}
 
 func (a *App) schedule() {
 	a.mu.Lock()
