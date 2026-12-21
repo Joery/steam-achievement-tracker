@@ -91,10 +91,27 @@
     const tbody = document.querySelector('#games-table tbody');
     if (tbody) {
         const rows = [...tbody.rows];
-        let filter = new URLSearchParams(location.search).get('view') === 'hidden' ? 'Hidden' : 'all';
+        const filters = ['all', 'Completed', 'Recomplete', 'In progress', 'Unknown', 'Hidden'];
+        const viewName = value => value.toLowerCase().replace(/ /g, '-');
+        const currentView = new URLSearchParams(location.search).get('view');
+        let filter = filters.find(value => viewName(value) === currentView) || 'all';
+        const syncForms = document.querySelectorAll('form[action="/sync"]');
         let sortKey = 'name';
         let direction = 1;
         const search = document.getElementById('game-search');
+        function updateView() {
+            const view = viewName(filter);
+            const params = new URLSearchParams(location.search);
+            if (view === 'all')
+                params.delete('view');
+            else
+                params.set('view', view);
+            const query = params.toString();
+            history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash);
+            syncForms.forEach(form => {
+                form.action = view === 'all' ? '/sync' : `/sync?view=${view}`;
+            });
+        }
         function apply() {
             const q = search.value.toLowerCase().trim();
             let n = 0;
@@ -126,7 +143,11 @@
             });
         }
         search.addEventListener('input', apply);
-        document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => { filter = button.dataset.filter; apply(); }));
+        document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => {
+            filter = button.dataset.filter;
+            updateView();
+            apply();
+        }));
         document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => {
             const key = button.dataset.sort;
             if (key === sortKey)
@@ -139,6 +160,7 @@
             rows.forEach(row => tbody.append(row));
             document.querySelectorAll('[data-sort]').forEach(b => { b.querySelector('span').textContent = b === button ? (direction === 1 ? '↑' : '↓') : '↕'; b.closest('th').setAttribute('aria-sort', b === button ? (direction === 1 ? 'ascending' : 'descending') : 'none'); });
         }));
+        updateView();
         apply();
     }
     const suggestions = document.getElementById('suggestion-search');

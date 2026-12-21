@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -573,6 +574,20 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Error(w, "Invalid App ID", 400)
 		return
 	}
+	view := r.FormValue("view")
+	if view == "" && id != "" {
+		a.mu.Lock()
+		hidden := a.db.Games[id].Hidden
+		a.mu.Unlock()
+		if hidden {
+			view = "hidden"
+		}
+	}
+	params := url.Values{}
+	switch view {
+	case "completed", "recomplete", "in-progress", "unknown", "hidden":
+		params.Set("view", view)
+	}
 	if id != "" {
 		a.queueIcon(id, true)
 	}
@@ -584,10 +599,13 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 			http.Redirect(w, r, "/settings", 303)
 			return
 		}
-		http.Redirect(w, r, "/?message=Sync+already+running", 303)
-		return
+		params.Set("message", "Sync already running")
 	}
-	http.Redirect(w, r, "/", 303)
+	location := "/"
+	if query := params.Encode(); query != "" {
+		location += "?" + query
+	}
+	http.Redirect(w, r, location, 303)
 }
 
 func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
