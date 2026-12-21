@@ -153,14 +153,6 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	return a, nil
 }
 
-func (a *App) saveLocked() error {
-	for id, g := range a.db.Games {
-		g.normalize()
-		a.db.Games[id] = g
-	}
-	return writeJSON(filepath.Join(a.dir, "games.json"), a.db, true)
-}
-
 func (a *App) configured() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.config != nil }
 
 func (s SyncState) UnknownCount() int { return s.PersonalUnavailable + s.SupportUnknown }

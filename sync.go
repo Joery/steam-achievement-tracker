@@ -6,10 +6,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -485,19 +483,4 @@ func (a *App) nextSyncDisplayLocked(tz *time.Location, now time.Time) string {
 		return "Due now"
 	}
 	return displayTime(timestamp(due), tz)
-}
-
-var oldAchievementSummary = regexp.MustCompile(`(\d+ with achievements) \(\d+ completed, \d+ not started\)`)
-var oldUnknownSummary = regexp.MustCompile(`(\d+) personal data unavailable · (\d+) support unknown`)
-
-func shortSyncMessage(msg string) string {
-	msg = strings.ReplaceAll(msg, "Synchronization", "Sync")
-	msg = strings.ReplaceAll(msg, "synchronization", "sync")
-	msg = oldAchievementSummary.ReplaceAllString(msg, "$1")
-	return oldUnknownSummary.ReplaceAllStringFunc(msg, func(value string) string {
-		fields := oldUnknownSummary.FindStringSubmatch(value)
-		a, _ := strconv.Atoi(fields[1])
-		b, _ := strconv.Atoi(fields[2])
-		return fmt.Sprintf("%d unknown", a+b)
-	})
 }

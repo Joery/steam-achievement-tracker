@@ -1,12 +1,23 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+func (g *Game) normalize() {
+	if g.Known {
+		g.UnlockedKnown, g.TotalKnown = false, false
+	}
+	if len(g.Sets) > 0 {
+		g.LegacySteamComplete = nil
+	}
+}
 
 func cleanupData(dir string, games map[string]Game, dbExists bool) {
 	for _, folder := range []string{dir, filepath.Join(dir, "icons")} {
@@ -34,4 +45,19 @@ func cleanupData(dir string, games map[string]Game, dbExists bool) {
 			}
 		}
 	}
+}
+
+var oldAchievementSummary = regexp.MustCompile(`(\d+ with achievements) \(\d+ completed, \d+ not started\)`)
+var oldUnknownSummary = regexp.MustCompile(`(\d+) personal data unavailable · (\d+) support unknown`)
+
+func shortSyncMessage(msg string) string {
+	msg = strings.ReplaceAll(msg, "Synchronization", "Sync")
+	msg = strings.ReplaceAll(msg, "synchronization", "sync")
+	msg = oldAchievementSummary.ReplaceAllString(msg, "$1")
+	return oldUnknownSummary.ReplaceAllStringFunc(msg, func(value string) string {
+		fields := oldUnknownSummary.FindStringSubmatch(value)
+		a, _ := strconv.Atoi(fields[1])
+		b, _ := strconv.Atoi(fields[2])
+		return fmt.Sprintf("%d unknown", a+b)
+	})
 }
