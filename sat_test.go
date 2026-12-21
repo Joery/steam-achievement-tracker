@@ -2212,3 +2212,163 @@ func TestCredentialMigrationAndPersistentVolume(t *testing.T) {
 		t.Fatal("Non-secret setting changed ciphertext", err)
 	}
 }
+
+func TestUpgradeFromV010(t *testing.T) {
+	dir := t.TempDir()
+	const rawConfig = `{
+		"schema_version": 1,
+		"steam_id": "76561198000000000",
+		"steam_name": "Original account",
+		"steam_api_key": "0123456789abcdef0123456789abcdef",
+		"password_salt": "abababababababababababababababababababababababababababababababab",
+		"password_hash": "6303424f75d12fd56e10e63e3b287a2fdd114a393b195a9595cf390c2c992b44",
+		"time_zone": "Europe/Amsterdam"
+	}`
+	const rawDB = `{
+		"schema_version": 1,
+		"last_sync": "2026-01-01T00:00:00Z",
+		"games": {
+			"101": {"name":"Completed game","my_total":10,"game_total":10,"counts_known":true,"tracked":true,"ever_completed":true,"last_achievement":"2026-01-01","last_completed":"2026-01-01","steam_complete":true},
+			"102": {"name":"Reopened game","my_total":10,"game_total":12,"counts_known":true,"tracked":true,"ever_completed":true,"last_achievement":"2025-01-01","last_completed":"2025-01-01","sync_warning":"Partial definitions"},
+			"103": {"name":"Unavailable game","my_total":0,"game_total":5,"counts_known":false,"total_known":true,"tracked":true,"ever_completed":false,"sync_error":"Personal data unavailable"},
+			"104": {"name":"Untracked game","my_total":0,"game_total":3,"counts_known":true,"tracked":false,"ever_completed":false}
+		}
+	}`
+	for name, data := range map[string]string{"config.json": rawConfig, "games.json": rawDB} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "icons"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	icon := testJPEG(t, 32, 32)
+	if err := os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), icon, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "icons", "102.jpg"), testJPEG(t, 184, 69), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := *a.config
+	if c.Version != configSchema || c.APIKey != testAPIKey || c.SteamName != "Original account" || c.TimeZone != "Europe/Amsterdam" || c.intervalHours() != defaultSyncInterval || !verifyPassword(c, testPassword) {
+		t.Fatal("Direct upgrade changed account, password or default settings")
+	}
+	if c.PasswordHash != "6303424f75d12fd56e10e63e3b287a2fdd114a393b195a9595cf390c2c992b44" || c.PasswordSalt != strings.Repeat("ab", 32) {
+		t.Fatal("Original password hash or salt changed")
+	}
+	if a.db.Version != databaseSchema || a.db.LastSync != "2026-01-01T00:00:00Z" || len(a.db.Games) != 4 {
+		t.Fatal("Original database was not migrated")
+	}
+	completed := a.db.Games["101"]
+	official, _ := completed.OfficialStatus()
+	if !completed.Complete() || !completed.Tracked || !completed.EverCompleted || completed.LastAchievement != "2026-01-01" || completed.LastCompleted != "2026-01-01" || official == nil || !*official {
+		t.Fatal("Completed history changed")
+	}
+	reopened := a.db.Games["102"]
+	if reopened.Status() != "Recomplete" || !reopened.Tracked || reopened.MyTotal != 10 || reopened.GameTotal != 12 || reopened.LastCompleted != "2025-01-01" || reopened.Warning != "Partial definitions" {
+		t.Fatal("Recompletion history changed")
+	}
+	unavailable := a.db.Games["103"]
+	if unavailable.HasUnlocked() || !unavailable.HasTotal() || unavailable.GameTotal != 5 || unavailable.Error != "Personal data unavailable" || !unavailable.Tracked {
+		t.Fatal("Partial counts or unavailable status changed")
+	}
+	if untracked := a.db.Games["104"]; untracked.Tracked || !untracked.Known || untracked.GameTotal != 3 {
+		t.Fatal("Untracked game changed")
+	}
+	cached, err := os.ReadFile(filepath.Join(dir, "icons", "101.jpg"))
+	if err != nil || !bytes.Equal(cached, icon) {
+		t.Fatal("Valid cached icon was changed", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "icons", "102.jpg")); !os.IsNotExist(err) {
+		t.Fatal("Invalid icon was not removed", err)
+	}
+	backup, err := os.ReadFile(filepath.Join(dir, "games.json.bak"))
+	if err != nil || string(backup) != rawDB {
+		t.Fatal("Original database backup was not preserved", err)
+	}
+	disk, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil || bytes.Contains(disk, []byte(testAPIKey)) || bytes.Contains(disk, []byte(`"steam_api_key"`)) || !bytes.Contains(disk, []byte(`"steam_api_key_encrypted"`)) {
+		t.Fatal("Legacy key was not migrated to encrypted storage", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json.bak")); !os.IsNotExist(err) {
+		t.Fatal("Plaintext configuration backup was created", err)
+	}
+	restarted, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(*restarted.config, c) || !reflect.DeepEqual(restarted.db, a.db) {
+		t.Fatal("Restart after direct upgrade changed saved state")
+	}
+}
+
+func TestMigrationRejectsUnsupportedDatabase(t *testing.T) {
+	dir := t.TempDir()
+	credentialFixture(t, dir, true)
+	configPath := filepath.Join(dir, "config.json")
+	original, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{
+		`{"schema_version":999,"games":{}}`,
+		`{"schema_version":1,"games":`,
+	} {
+		dbPath := filepath.Join(dir, "games.json")
+		if err := os.WriteFile(dbPath, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := newApp(context.Background(), dir, newSteamClient()); err == nil {
+			t.Fatal("Invalid or unsupported database accepted")
+		}
+		saved, err := os.ReadFile(dbPath)
+		if err != nil || string(saved) != raw {
+			t.Fatal("Rejected database was overwritten", err)
+		}
+		saved, err = os.ReadFile(configPath)
+		if err != nil || !bytes.Equal(saved, original) {
+			t.Fatal("Configuration changed despite failed database load", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "secret.key")); !os.IsNotExist(err) {
+			t.Fatal("Unexpected key created during failed migration", err)
+		}
+	}
+}
+
+func TestMigrationRejectsInvalidLegacyConfig(t *testing.T) {
+	for _, tt := range []struct {
+		name, key string
+		version   int
+	}{
+		{"Unsupported schema", testAPIKey, 999},
+		{"Invalid plaintext key", "invalid", 1},
+		{"Missing plaintext key", "", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c := Config{Version: tt.version, SteamID: "76561198000000000", TimeZone: "UTC", PasswordSalt: strings.Repeat("a", 64), PasswordHash: strings.Repeat("b", 64)}
+			path := filepath.Join(dir, "config.json")
+			if err := writeJSON(path, diskConfig{Config: c, LegacyAPIKey: tt.key}, false); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := newApp(context.Background(), dir, newSteamClient()); err == nil {
+				t.Fatal("Invalid configuration accepted")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("Rejected configuration was overwritten", err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "secret.key")); !os.IsNotExist(err) {
+				t.Fatal("Unexpected replacement key", err)
+			}
+		})
+	}
+}
