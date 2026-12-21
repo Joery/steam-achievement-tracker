@@ -50,9 +50,30 @@ func TestPasswordVector(t *testing.T) {
 	}
 }
 
-func TestSetupAndAuthentication(t *testing.T) {
+func testCookie(t *testing.T, w *httptest.ResponseRecorder, name string) *http.Cookie {
+	t.Helper()
+	for _, c := range w.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("Missing cookie %s", name)
+	return nil
+}
+
+func testFormRequest(path string, values url.Values, cookies ...*http.Cookie) *http.Request {
+	req := httptest.NewRequest("POST", path, strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	return req
+}
+
+func setupTestApp(t *testing.T) (*App, http.Handler, *http.Cookie) {
+	t.Helper()
+	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	steam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ISteamUser/GetPlayerSummaries/v2/":
@@ -63,8 +84,9 @@ func TestSetupAndAuthentication(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	}))
-	defer steam.Close()
-	a, e := newApp(ctx, t.TempDir(), &SteamClient{base: steam.URL, client: steam.Client()})
+	t.Cleanup(steam.Close)
+	t.Cleanup(cancel)
+	a, e := newApp(ctx, dir, &SteamClient{base: steam.URL, client: steam.Client()})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -79,34 +101,21 @@ func TestSetupAndAuthentication(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Validate and initialize SAT") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	var fc *http.Cookie
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "sat_form" {
-			fc = c
-		}
-	}
-	if fc == nil {
-		t.Fatal("No form cookie")
-	}
+	fc := testCookie(t, w, "sat_form")
 	v := url.Values{"csrf": {fc.Value}, "api_key": {strings.Repeat("a", 32)}, "profile": {"76561198000000000"}, "timezone": {"UTC"}, "password": {"test-password-123"}, "confirm": {"test-password-123"}}
-	req := httptest.NewRequest("POST", "/setup", strings.NewReader(v.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(fc)
+	req := testFormRequest("/setup", v, fc)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	var sc *http.Cookie
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "sat_session" {
-			sc = c
-		}
-	}
-	if sc == nil {
-		t.Fatal("No session")
-	}
+	sc := testCookie(t, w, "sat_session")
 	waitForTestSync(t, a)
+	return a, h, sc
+}
+
+func TestSetupAndAuthentication(t *testing.T) {
+	a, h, sc := setupTestApp(t)
 	if persisted, legacy, err := loadConfig(a.dir); err != nil || legacy || persisted.Version != configSchema || persisted.APIKey != strings.Repeat("a", 32) {
 		t.Fatal("Setup did not persist encrypted credentials", err)
 	}
@@ -114,9 +123,9 @@ func TestSetupAndAuthentication(t *testing.T) {
 	if err != nil || bytes.Contains(configBytes, []byte(`"steam_api_key"`)) || bytes.Contains(configBytes, []byte(strings.Repeat("a", 32))) {
 		t.Fatal("Setup persisted plaintext credentials", err)
 	}
-	req = httptest.NewRequest("GET", "/settings", nil)
+	req := httptest.NewRequest("GET", "/settings", nil)
 	req.AddCookie(sc)
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Test Account") || !strings.Contains(w.Body.String(), "GitHub") {
 		t.Fatal(w.Code, w.Body.String())
@@ -226,68 +235,13 @@ func TestCompletionLifecycle(t *testing.T) {
 }
 
 func TestHTTPSetupAndDashboard(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	steam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/ISteamUser/GetPlayerSummaries/v2/":
-			fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Test Account"}]}}`)
-		case "/IPlayerService/GetOwnedGames/v1/":
-			fmt.Fprint(w, `{"response":{"game_count":0,"games":[]}}`)
-		default:
-			w.WriteHeader(404)
-		}
-	}))
-	defer steam.Close()
-	a, e := newApp(ctx, t.TempDir(), &SteamClient{base: steam.URL, client: steam.Client()})
-	if e != nil {
-		t.Fatal(e)
-	}
-	h := a.router()
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
-	if w.Code != 303 || w.Header().Get("Location") != "/setup" {
-		t.Fatal(w.Code)
-	}
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/setup", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Validate and initialize SAT") {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	var fc *http.Cookie
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "sat_form" {
-			fc = c
-		}
-	}
-	if fc == nil {
-		t.Fatal("No form cookie")
-	}
-	v := url.Values{"csrf": {fc.Value}, "api_key": {strings.Repeat("a", 32)}, "profile": {"76561198000000000"}, "timezone": {"UTC"}, "password": {"test-password-123"}, "confirm": {"test-password-123"}}
-	req := httptest.NewRequest("POST", "/setup", strings.NewReader(v.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(fc)
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != 303 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	var sc *http.Cookie
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "sat_session" {
-			sc = c
-		}
-	}
-	if sc == nil {
-		t.Fatal("No session")
-	}
-	waitForTestSync(t, a)
+	a, h, sc := setupTestApp(t)
 	a.mu.Lock()
 	a.db.Games["123"] = Game{Name: "Test Game", Tracked: true, Known: true, MyTotal: 5, GameTotal: 6, EverCompleted: true, LastAchievement: "2026-01-01", LastCompleted: "2025-01-01"}
 	a.mu.Unlock()
-	req = httptest.NewRequest("GET", "/", nil)
+	req := httptest.NewRequest("GET", "/", nil)
 	req.AddCookie(sc)
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Test Game") || !strings.Contains(w.Body.String(), "</html>") {
 		t.Fatal(w.Code, w.Body.String())
@@ -861,7 +815,7 @@ func TestBetaReleaseCheck(t *testing.T) {
 
 func TestBetaReleasePagination(t *testing.T) {
 	for _, fail := range []bool{false, true} {
-		t.Run(fmt.Sprint("pageError_", fail), func(t *testing.T) {
+		t.Run(fmt.Sprint("PageError_", fail), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Query().Get("page") {
 				case "1":
@@ -987,15 +941,15 @@ func TestModernZeroUnlocksAndSafety(t *testing.T) {
 		hint   *AchievementProgress
 		ok     bool
 	}{
-		{name: "omitted repeated field", player: `{"response":{"schema_hash":20,"schema_version":1}}`, ok: true},
-		{name: "empty repeated field", player: `{"response":{"schema_hash":20,"achievements":[]}}`, ok: true},
-		{name: "zero hint", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 0, Total: 2}, ok: true},
-		{name: "positive hint protects unlocks", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 1, Total: 2}},
-		{name: "historical count protected", player: `{"response":{"schema_hash":20}}`, old: Game{Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2025-01-01"}},
-		{name: "empty object rejected", player: `{"response":{}}`},
-		{name: "missing hash rejected", player: `{"response":{"schema_version":1}}`},
-		{name: "mismatch rejected", player: `{"response":{"schema_hash":21}}`},
-		{name: "completed group contradiction", player: `{"response":{"schema_hash":20,"groups":[{"groupid":0,"is_completed":true}]}}`},
+		{name: "Omitted repeated field", player: `{"response":{"schema_hash":20,"schema_version":1}}`, ok: true},
+		{name: "Empty repeated field", player: `{"response":{"schema_hash":20,"achievements":[]}}`, ok: true},
+		{name: "Zero hint", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 0, Total: 2}, ok: true},
+		{name: "Positive hint protects unlocks", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 1, Total: 2}},
+		{name: "Historical count protected", player: `{"response":{"schema_hash":20}}`, old: Game{Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2025-01-01"}},
+		{name: "Empty object rejected", player: `{"response":{}}`},
+		{name: "Missing hash rejected", player: `{"response":{"schema_version":1}}`},
+		{name: "Mismatch rejected", player: `{"response":{"schema_hash":21}}`},
+		{name: "Completed group contradiction", player: `{"response":{"schema_hash":20,"groups":[{"groupid":0,"is_completed":true}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2647,20 +2601,13 @@ func TestLoginSessionLifecycle(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatal("Login page unavailable", w.Code)
 		}
-		var form *http.Cookie
-		for _, c := range w.Result().Cookies() {
-			if c.Name == "sat_form" {
-				form = c
-			}
-		}
-		if form == nil || !form.Secure || !form.HttpOnly || form.SameSite != http.SameSiteLaxMode {
+		form := testCookie(t, w, "sat_form")
+		if !form.Secure || !form.HttpOnly || form.SameSite != http.SameSiteLaxMode {
 			t.Fatal("Missing or insecure login form cookie")
 		}
 		values := url.Values{"csrf": {form.Value}, "password": {password}}
-		req = httptest.NewRequest("POST", "/login", strings.NewReader(values.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = testFormRequest("/login", values, form)
 		req.Header.Set("X-Forwarded-Proto", "https")
-		req.AddCookie(form)
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		return w
@@ -2672,22 +2619,15 @@ func TestLoginSessionLifecycle(t *testing.T) {
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 		t.Fatal("Correct password rejected", w.Code)
 	}
-	var session *http.Cookie
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "sat_session" {
-			session = c
-		}
-	}
-	if session == nil || !session.HttpOnly || !session.Secure || session.SameSite != http.SameSiteLaxMode || session.MaxAge != 86400 {
+	session := testCookie(t, w, "sat_session")
+	if !session.HttpOnly || !session.Secure || session.SameSite != http.SameSiteLaxMode || session.MaxAge != 86400 {
 		t.Fatal("Missing or insecure session cookie")
 	}
 	s, ok := a.sessions[session.Value]
 	if !ok || s.CSRF == "" {
 		t.Fatal("Session was not created")
 	}
-	req := httptest.NewRequest("POST", "/logout", strings.NewReader(url.Values{"csrf": {s.CSRF}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(session)
+	req := testFormRequest("/logout", url.Values{"csrf": {s.CSRF}}, session)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" || len(a.sessions) != 0 {
@@ -2828,5 +2768,85 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 	}
 	if !strings.Contains(body, `title="Icon &lt;unavailable&gt;"`) || !strings.Contains(body, `title="Steam-recognized achievement set completion"`) || !strings.Contains(body, `title="Refresh achievements and icon"`) {
 		t.Fatal("Icon or Steam status tooltip missing or unescaped")
+	}
+}
+
+func TestSetupValidation(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	for _, tt := range []struct {
+		name, field, value, message string
+		code                        int
+	}{
+		{"Invalid CSRF", "csrf", "invalid", "Invalid setup form", http.StatusForbidden},
+		{"Invalid key", "api_key", "invalid", "Enter a valid 32-character Steam Web API key.", http.StatusBadRequest},
+		{"Short password", "password", "short", "Use a password of at least 12 characters.", http.StatusBadRequest},
+		{"Mismatched passwords", "confirm", "Different password", "Passwords do not match.", http.StatusBadRequest},
+		{"Invalid time zone", "timezone", "Invalid/Zone", "Use a valid time zone", http.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			page := httptest.NewRecorder()
+			h.ServeHTTP(page, httptest.NewRequest("GET", "/setup", nil))
+			form := testCookie(t, page, "sat_form")
+			values := url.Values{
+				"csrf": {form.Value}, "api_key": {testAPIKey}, "profile": {"76561198000000000"},
+				"timezone": {"UTC"}, "password": {testPassword}, "confirm": {testPassword},
+			}
+			values.Set(tt.field, tt.value)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, testFormRequest("/setup", values, form))
+			if w.Code != tt.code || !strings.Contains(w.Body.String(), tt.message) || a.configured() {
+				t.Fatalf("Invalid setup was not rejected: %d %s", w.Code, w.Body.String())
+			}
+			if _, err := os.Stat(filepath.Join(a.dir, "config.json")); !os.IsNotExist(err) {
+				t.Fatal("Invalid setup persisted a configuration", err)
+			}
+		})
+	}
+}
+
+func TestSettingsPasswordChange(t *testing.T) {
+	dir := t.TempDir()
+	original := credentialFixture(t, dir, false)
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.sessions["other"] = Session{CSRF: "other-csrf", Expires: time.Now().Add(time.Hour)}
+	oldSession := &http.Cookie{Name: "sat_session", Value: "test"}
+	h := a.router()
+	const newPassword = "SAT-new-password-2026"
+	form := url.Values{"csrf": {"csrf"}, "timezone": {"UTC"}, "current_password": {testPassword}, "password": {newPassword}, "confirm": {"Mismatch"}}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, testFormRequest("/settings", form, oldSession))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Use matching passwords") || a.config.PasswordHash != original.PasswordHash || len(a.sessions) != 2 {
+		t.Fatal("Mismatched password change modified credentials or sessions", w.Code)
+	}
+	form.Set("confirm", newPassword)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, testFormRequest("/settings", form, oldSession))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatal("Password change failed", w.Code)
+	}
+	current := testCookie(t, w, "sat_session")
+	if _, ok := a.sessions[current.Value]; !ok || len(a.sessions) != 1 {
+		t.Fatal("Password change did not replace previous sessions")
+	}
+	c, _, err := loadConfig(dir)
+	if err != nil || c.APIKey != original.APIKey || c.EncryptedAPIKey != original.EncryptedAPIKey || !verifyPassword(c, newPassword) || verifyPassword(c, testPassword) {
+		t.Fatal("Password change was not persisted or modified Steam credentials", err)
+	}
+	for _, old := range []string{"test", "other"} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.AddCookie(&http.Cookie{Name: "sat_session", Value: old})
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+			t.Fatal("Old session remained valid", old)
+		}
 	}
 }
