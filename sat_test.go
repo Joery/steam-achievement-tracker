@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"html"
 	"image"
 	"image/jpeg"
 	"io"
@@ -1194,7 +1195,7 @@ func TestRenameAndAssetRoutes(t *testing.T) {
 
 func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	var fail atomic.Bool
-	var fallbackCalls atomic.Int32
+	var fallbackCalls, metadataCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ISteamUser/GetPlayerSummaries/v2/":
@@ -1218,6 +1219,9 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 		case "/ISteamUserStats/GetPlayerAchievements/v1/":
 			fallbackCalls.Add(1)
 			w.WriteHeader(403)
+		case "/IStoreBrowseService/GetItems/v1/":
+			metadataCalls.Add(1)
+			w.WriteHeader(404)
 		default:
 			w.WriteHeader(404)
 		}
@@ -1230,6 +1234,9 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	a.db.Games["101"] = Game{Name: "Example", Known: true, MyTotal: 1, GameTotal: 2}
 	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
 	report := a.diagnose(context.Background(), c, "101")
+	if metadataCalls.Load() != 0 {
+		t.Fatal("Read-only diagnostics requested icon metadata")
+	}
 	if fallbackCalls.Load() != 0 {
 		t.Fatal("Fallback called after primary success")
 	}
@@ -1240,6 +1247,9 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	}
 	fail.Store(true)
 	report = a.diagnose(context.Background(), c, "101")
+	if metadataCalls.Load() != 0 {
+		t.Fatal("Read-only diagnostics requested icon metadata")
+	}
 	for _, d := range report {
 		if d.Name == "Personal access" && !d.OK {
 			return
@@ -2370,5 +2380,453 @@ func TestMigrationRejectsInvalidLegacyConfig(t *testing.T) {
 				t.Fatal("Unexpected replacement key", err)
 			}
 		})
+	}
+}
+
+func TestCombinedGameAndIconRefresh(t *testing.T) {
+	libraryHash := strings.Repeat("a", 40)
+	nextHash := strings.Repeat("b", 40)
+	storeHash := strings.Repeat("c", 40)
+	square := testJPEG(t, 64, 64)
+	var personalCalls, metadataCalls, artworkCalls atomic.Int32
+	var changed, failIcon atomic.Bool
+	client := &SteamClient{base: "https://api.steampowered.com", client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet {
+			t.Errorf("Unexpected request method: %s", r.Method)
+		}
+		if r.URL.Host != "api.steampowered.com" {
+			artworkCalls.Add(1)
+			if r.URL.RawQuery != "" {
+				t.Error("Unexpected query on icon request")
+			}
+			if failIcon.Load() {
+				return testResponse(r, 404, nil), nil
+			}
+			return testResponse(r, 200, square), nil
+		}
+		var body string
+		switch r.URL.Path {
+		case "/ISteamUser/GetPlayerSummaries/v2/":
+			body = `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Example"}]}}`
+		case "/IPlayerService/GetOwnedGames/v1/":
+			hash := libraryHash
+			if changed.Load() {
+				hash = nextHash
+			}
+			body = fmt.Sprintf(`{"response":{"game_count":1,"games":[{"appid":101,"name":"Example game","img_icon_url":"%s","has_community_visible_stats":true}]}}`, hash)
+		case "/IPlayerService/GetAchievementsProgress/v1/":
+			body = `{"response":{"achievement_progress":[{"appid":101,"unlocked":1,"total":2}]}}`
+		case "/IPlayerService/GetGameAchievements/v1/":
+			body = `{"response":{"schema_hash":1,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`
+		case "/IPlayerService/GetUserAchievements/v1/":
+			personalCalls.Add(1)
+			body = `{"response":{"schema_hash":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`
+		case "/IStoreBrowseService/GetItems/v1/":
+			metadataCalls.Add(1)
+			body = fmt.Sprintf(`{"response":{"store_items":[{"appid":101,"assets":{"community_icon":"%s.jpg"}}]}}`, storeHash)
+		default:
+			return testResponse(r, 404, nil), nil
+		}
+		return testResponse(r, 200, []byte(body)), nil
+	})}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := newApp(ctx, t.TempDir(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC", APIKey: testAPIKey}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.db.LastSync = "2026-01-01T00:00:00Z"
+	a.db.LastSummary = "Previous full sync"
+	a.db.Games["101"] = Game{Name: "Example game", Tracked: true, IconHash: libraryHash, IconAttempt: "2026-01-01T00:00:00Z"}
+	path := filepath.Join(a.dir, "icons", "101.jpg")
+	if err := os.WriteFile(path, testJPEG(t, 32, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	wait := func() {
+		t.Helper()
+		waitFor(t, func() bool {
+			s := a.syncSnapshot()
+			return !s.Running && s.ArtworkPending == 0
+		})
+	}
+	refresh := func() {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/sync", strings.NewReader("csrf=csrf&id=101"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusSeeOther {
+			t.Fatal("Combined refresh failed", w.Code, w.Body.String())
+		}
+		wait()
+	}
+	refresh()
+	a.mu.Lock()
+	g := a.db.Games["101"]
+	a.mu.Unlock()
+	if !g.Known || g.MyTotal != 1 || g.GameTotal != 2 || g.LastAchievement != "2026-01-01T00:00:00Z" || g.IconHash != libraryHash || g.IconAttempt == "2026-01-01T00:00:00Z" || g.IconError != "" || personalCalls.Load() != 1 || metadataCalls.Load() != 1 || artworkCalls.Load() != 1 {
+		t.Fatalf("Combined refresh did not update both achievements and icon: %+v", g)
+	}
+	refreshed, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imageConfig, _, err := image.DecodeConfig(bytes.NewReader(refreshed))
+	if err != nil || imageConfig.Width != 64 || imageConfig.Height != 64 {
+		t.Fatal("Valid cached icon was not replaced", err)
+	}
+	req := httptest.NewRequest("GET", "/api/sync", nil)
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	var state SyncState
+	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil || w.Code != http.StatusOK || state.LastSync != "01/01/2026 00:00:00" || state.FullSummary != "Previous full sync" || !state.Individual || state.ArtworkRevision == 0 {
+		t.Fatal("Individual refresh lost full-sync state", state, err)
+	}
+	if !a.startSync("") {
+		t.Fatal("Full sync did not start")
+	}
+	wait()
+	if metadataCalls.Load() != 1 || artworkCalls.Load() != 1 || personalCalls.Load() != 2 {
+		t.Fatal("Full scan unnecessarily refreshed the cached icon")
+	}
+	changed.Store(true)
+	failIcon.Store(true)
+	if !a.startSync("") {
+		t.Fatal("Full sync did not start")
+	}
+	wait()
+	a.mu.Lock()
+	g = a.db.Games["101"]
+	a.mu.Unlock()
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, refreshed) || g.IconError == "" || g.IconHash != nextHash || metadataCalls.Load() != 2 {
+		t.Fatal("Failed icon refresh removed the cached image or lost error state", err)
+	}
+	a.queueIcon("101", false)
+	if a.syncSnapshot().ArtworkPending != 0 {
+		t.Fatal("Automatic retry ignored the icon cooldown")
+	}
+	calls := artworkCalls.Load()
+	failIcon.Store(false)
+	refresh()
+	a.mu.Lock()
+	g = a.db.Games["101"]
+	a.mu.Unlock()
+	if g.IconError != "" || g.IconHash != nextHash || metadataCalls.Load() != 3 || artworkCalls.Load() != calls+1 || personalCalls.Load() != 4 {
+		t.Fatal("Manual refresh did not bypass the cooldown or clear the icon error")
+	}
+}
+
+func TestAchievementProviderFallback(t *testing.T) {
+	var primaryCalls, fallbackCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetGameAchievements/v1/":
+			primaryCalls.Add(1)
+			w.WriteHeader(404)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			fallbackCalls.Add(1)
+			fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1767225600}]}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, err := s.achievementStats(context.Background(), Config{SteamID: "76561198000000000", APIKey: testAPIKey}, "101", Game{}, nil)
+	if err != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.LastCompleted != "2026-01-01T00:00:00Z" || primaryCalls.Load() != 1 || fallbackCalls.Load() != 1 {
+		t.Fatalf("Fallback provider failed: %+v, %v", g, err)
+	}
+}
+
+func TestProtectedRoutes(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC", APIKey: testAPIKey}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.sessions["expired"] = Session{CSRF: "expired", Expires: time.Now().Add(-time.Hour)}
+	const privateData = "Private test fixture"
+	for _, name := range []string{"config.json", "config.json.bak", "games.json", "games.json.bak", "secret.key"} {
+		if err := os.WriteFile(filepath.Join(a.dir, name), []byte(privateData), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	icon := testJPEG(t, 32, 32)
+	for _, name := range []string{"icons/101.jpg", "avatar.jpg"} {
+		if err := os.WriteFile(filepath.Join(a.dir, name), icon, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := a.router()
+	get := func(path, session string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: "sat_session", Value: session})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	for _, path := range []string{
+		"/config.json", "/config.json.bak", "/games.json", "/games.json.bak", "/secret.key",
+		"/data/config.json", "/data/games.json", "/data/secret.key",
+		"/web/dashboard.html", "/shared.html", "/svg/favicon.svg", "/data/timezones.json",
+	} {
+		for _, session := range []string{"", "test"} {
+			w := get(path, session)
+			if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), privateData) {
+				t.Errorf("Private or obsolete path accessible: %s (%d)", path, w.Code)
+			}
+		}
+	}
+	for _, path := range []string{"/", "/settings", "/api/sync", "/export", "/icons/101.jpg", "/avatar.jpg"} {
+		w := get(path, "")
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("Unauthenticated route was not protected: %s (%d)", path, w.Code)
+		}
+	}
+	if w := get("/", "expired"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Fatal("Expired session accepted", w.Code)
+	}
+	if _, ok := a.sessions["expired"]; ok {
+		t.Fatal("Expired session was not removed")
+	}
+	for _, path := range []string{"/icons/101.jpg", "/avatar.jpg"} {
+		w := get(path, "test")
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), icon) || w.Header().Get("Cache-Control") != "private, no-cache" {
+			t.Errorf("Authenticated icon unavailable: %s (%d)", path, w.Code)
+		}
+	}
+	if w := get("/icons/not-a-game.jpg", "test"); w.Code != http.StatusNotFound {
+		t.Fatal("Invalid icon path accepted", w.Code)
+	}
+	for _, path := range []string{"/settings", "/logout", "/sync", "/track", "/diagnostics", "/hide", "/rename", "/import"} {
+		req := httptest.NewRequest("POST", path, strings.NewReader("csrf=invalid"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("Invalid CSRF accepted: %s (%d)", path, w.Code)
+		}
+	}
+	req := httptest.NewRequest("POST", "/refresh-icon", strings.NewReader("csrf=csrf&id=101"))
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatal("Separate icon refresh route still exists", w.Code)
+	}
+}
+
+func TestLoginSessionLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	credentialFixture(t, dir, false)
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	login := func(password string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/login", nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatal("Login page unavailable", w.Code)
+		}
+		var form *http.Cookie
+		for _, c := range w.Result().Cookies() {
+			if c.Name == "sat_form" {
+				form = c
+			}
+		}
+		if form == nil || !form.Secure || !form.HttpOnly || form.SameSite != http.SameSiteLaxMode {
+			t.Fatal("Missing or insecure login form cookie")
+		}
+		values := url.Values{"csrf": {form.Value}, "password": {password}}
+		req = httptest.NewRequest("POST", "/login", strings.NewReader(values.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.AddCookie(form)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	if w := login("Incorrect password"); w.Code != http.StatusUnauthorized || len(a.sessions) != 0 {
+		t.Fatal("Incorrect password accepted", w.Code)
+	}
+	w := login(testPassword)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatal("Correct password rejected", w.Code)
+	}
+	var session *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "sat_session" {
+			session = c
+		}
+	}
+	if session == nil || !session.HttpOnly || !session.Secure || session.SameSite != http.SameSiteLaxMode || session.MaxAge != 86400 {
+		t.Fatal("Missing or insecure session cookie")
+	}
+	s, ok := a.sessions[session.Value]
+	if !ok || s.CSRF == "" {
+		t.Fatal("Session was not created")
+	}
+	req := httptest.NewRequest("POST", "/logout", strings.NewReader(url.Values{"csrf": {s.CSRF}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(session)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" || len(a.sessions) != 0 {
+		t.Fatal("Logout did not invalidate session", w.Code)
+	}
+	req = httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(session)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Fatal("Logged-out session was reusable", w.Code)
+	}
+}
+
+func TestLoginRateLimit(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		if !a.rateLimitLogin() {
+			t.Fatal("Rate limit rejected a permitted attempt", i+1)
+		}
+	}
+	if a.rateLimitLogin() {
+		t.Fatal("Ninth attempt was not limited")
+	}
+	a.loginWindow = time.Now().Add(-time.Minute - time.Second)
+	if !a.rateLimitLogin() || a.loginAttempts != 1 {
+		t.Fatal("Rate limit did not reset after one minute")
+	}
+}
+
+func TestCSVValidationAndFormulaProtection(t *testing.T) {
+	header := "Game,App ID,My total,Game total,Last achievement\n"
+	for _, tt := range []struct {
+		name, input string
+	}{
+		{"Empty CSV", ""},
+		{"Missing required columns", "Game,App ID\nGame,101\n"},
+		{"Invalid App ID", header + "Game,0,1,1,2026-01-01\n"},
+		{"Negative count", header + "Game,101,-1,1,2026-01-01\n"},
+		{"Invalid total", header + "Game,101,2,1,2026-01-01\n"},
+		{"Excessive total", header + "Game,101,1,10000001,2026-01-01\n"},
+		{"Invalid date", header + "Game,101,1,1,01/01/2026\n"},
+		{"Malformed CSV", header + "\"Game,101,1,1,2026-01-01\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := parseCSV(strings.NewReader(tt.input)); err == nil {
+				t.Fatal("Invalid CSV accepted")
+			}
+		})
+	}
+	for _, name := range []string{"=1+1", "+Game", "-Game", "@Game", "Game with comma, and é"} {
+		db := Database{Games: map[string]Game{"101": {Name: name, Tracked: true, Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2026-01-01"}}}
+		var out strings.Builder
+		if err := exportCSV(&out, db, time.UTC); err != nil {
+			t.Fatal(err)
+		}
+		if unsafeCSV(name) && !strings.Contains(out.String(), "'"+name) {
+			t.Errorf("Unprotected formula-like game name: %q", name)
+		}
+		rows, err := parseCSV(strings.NewReader(out.String()))
+		if err != nil || len(rows) != 1 || rows[0].Name != name || rows[0].Date != "2026-01-01" {
+			t.Fatalf("CSV round trip failed for %q: %+v, %v", name, rows, err)
+		}
+	}
+	for _, alias := range []string{
+		"Game,App ID,My total,Game total,Last achievement",
+		"Name,ID,My Total,Game Total,Date of Last Achievement",
+		"Title,ID,My Achievements,Total Achievements,Date",
+	} {
+		rows, err := parseCSV(strings.NewReader(alias + "\nGame,101,1,2,2026-01-01T01:00:00+01:00\n"))
+		if err != nil || len(rows) != 1 || rows[0].Date != "2026-01-01T00:00:00Z" {
+			t.Errorf("CSV header compatibility failed for %q: %+v, %v", alias, rows, err)
+		}
+	}
+}
+
+func TestInterfaceCopyAndArtwork(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	get := func(path string, authenticated bool) string {
+		t.Helper()
+		req := httptest.NewRequest("GET", path, nil)
+		if authenticated {
+			req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "</html>") {
+			t.Fatal("Incomplete page", path, w.Code)
+		}
+		return w.Body.String()
+	}
+	setup := get("/setup", false)
+	for _, want := range []string{`<h1>Set up</h1>`, `Open Steam API`, "Don't use your Steam password.", `id="timezones"`} {
+		if !strings.Contains(setup, want) {
+			t.Errorf("Missing setup text: %q", want)
+		}
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC", APIKey: testAPIKey}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	login := get("/login", false)
+	if strings.Contains(login, `id="timezones"`) {
+		t.Fatal("Unnecessary time zone datalist on login page")
+	}
+	settings := get("/settings", true)
+	for _, want := range []string{`aria-label="Back to dashboard"`, "/img/bootstrap-icons.svg#arrow-left", `<h1 class="mb-0">Settings</h1>`, `id="test-connection-label">Test</span>`, `id="timezones"`} {
+		if !strings.Contains(settings, want) {
+			t.Errorf("Missing settings content: %q", want)
+		}
+	}
+	yes, no := true, false
+	a.db.Games = map[string]Game{
+		"101": {Name: "Single complete", Tracked: true, Known: true, MyTotal: 1, GameTotal: 1, IconAttempt: "2026-01-01T00:00:00Z", Sets: []AchievementSet{{ID: "0", Base: true, Total: 1, Unlocked: 1, OfficialComplete: &yes}}},
+		"102": {Name: "Single incomplete", Tracked: true, Known: true, GameTotal: 1, IconError: "Icon <unavailable>", Sets: []AchievementSet{{ID: "0", Base: true, Total: 1, OfficialComplete: &no}}},
+		"103": {Name: "Single unknown", Tracked: true, Known: true, GameTotal: 1, Sets: []AchievementSet{{ID: "0", Base: true, Total: 1}}},
+		"104": {Name: "Multiple sets", Tracked: true, Known: true, MyTotal: 1, GameTotal: 2, Sets: []AchievementSet{{ID: "0", Base: true, Total: 1, Unlocked: 1, OfficialComplete: &yes}, {ID: "1", Total: 1, OfficialComplete: &no}}},
+	}
+	if err := os.WriteFile(filepath.Join(a.dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	body := get("/", true)
+	if strings.Count(body, `class="steam-set-count"`) != 1 || !strings.Contains(body, `class="steam-set-count">1/2 sets`) || !strings.Contains(body, "Supported columns: Game, App ID, My total, Game total, Last achievement. Dates must be YYYY-MM-DD or ISO timestamps.") {
+		t.Fatal("Dashboard set counts or import instructions changed")
+	}
+	match := regexp.MustCompile(`src="(/icons/101\.jpg[^"]*)"`).FindStringSubmatch(body)
+	if len(match) != 2 {
+		t.Fatal("Cached icon missing")
+	}
+	address, err := url.Parse(html.UnescapeString(match[1]))
+	if err != nil || address.Query().Get("v") != "2026-01-01T00:00:00Z" {
+		t.Fatal("Icon cache-busting timestamp missing", err)
+	}
+	if !strings.Contains(body, `title="Icon &lt;unavailable&gt;"`) || !strings.Contains(body, `title="Steam-recognized achievement set completion"`) || !strings.Contains(body, `title="Refresh achievements and icon"`) {
+		t.Fatal("Icon or Steam status tooltip missing or unescaped")
 	}
 }
