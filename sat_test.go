@@ -2766,9 +2766,15 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 	if err != nil || address.Query().Get("v") != "2026-01-01T00:00:00Z" {
 		t.Fatal("Icon cache-busting timestamp missing", err)
 	}
-	if !strings.Contains(body, `title="Icon &lt;unavailable&gt;"`) || !strings.Contains(body, `title="Steam-recognized achievement set completion"`) || !strings.Contains(body, `title="Refresh achievements and icon"`) {
-		t.Fatal("Icon or Steam status tooltip missing or unescaped")
-	}
+  if !strings.Contains(body, `title="Icon &lt;unavailable&gt;"`) {
+      t.Error("Icon error tooltip missing or unescaped")
+  }
+  if !strings.Contains(body, `title="Steam-recognized game completion"`) {
+      t.Error("Steam status tooltip missing")
+  }
+  if !strings.Contains(body, `title="Refresh"`) {
+      t.Error("Refresh tooltip missing")
+  }
 }
 
 func TestSetupValidation(t *testing.T) {
