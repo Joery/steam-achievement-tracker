@@ -12,38 +12,6 @@ import (
 	"time"
 )
 
-type SyncState struct {
-	Update              UpdateInfo `json:"update"`
-	Running             bool       `json:"running"`
-	Done                int        `json:"done"`
-	Total               int        `json:"total"`
-	Errors              int        `json:"errors"`
-	Message             string     `json:"message"`
-	LastSync            string     `json:"last_sync"`
-	FullSummary         string     `json:"full_summary"`
-	Initial             bool       `json:"initial"`
-	Individual          bool       `json:"individual"`
-	Warning             bool       `json:"warning"`
-	WithAchievements    int        `json:"with_achievements"`
-	NoAchievements      int        `json:"no_achievements"`
-	PersonalUnavailable int        `json:"personal_unavailable"`
-	SupportUnknown      int        `json:"support_unknown"`
-	ZeroUnlocks         int        `json:"zero_unlocks"`
-	ArtworkRevision     uint64     `json:"artwork_revision"`
-	ArtworkPending      int        `json:"artwork_pending"`
-	NextSync            string     `json:"next_sync"`
-}
-
-func (s SyncState) ProgressText() string {
-	if !s.Running {
-		return ""
-	}
-	if s.Total <= 0 {
-		return "Preparing…"
-	}
-	return fmt.Sprintf("%d / %d (%d%%)", s.Done, s.Total, 100*s.Done/s.Total)
-}
-
 type App struct {
 	update          UpdateInfo
 	pending         map[string]bool
@@ -154,5 +122,3 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 }
 
 func (a *App) configured() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.config != nil }
-
-func (s SyncState) UnknownCount() int { return s.PersonalUnavailable + s.SupportUnknown }

@@ -1,17 +1,46 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"time"
 )
 
-const syncRetryDelay = 15 * time.Minute
+type SyncState struct {
+	Update              UpdateInfo `json:"update"`
+	Running             bool       `json:"running"`
+	Done                int        `json:"done"`
+	Total               int        `json:"total"`
+	Errors              int        `json:"errors"`
+	Message             string     `json:"message"`
+	LastSync            string     `json:"last_sync"`
+	FullSummary         string     `json:"full_summary"`
+	Initial             bool       `json:"initial"`
+	Individual          bool       `json:"individual"`
+	Warning             bool       `json:"warning"`
+	WithAchievements    int        `json:"with_achievements"`
+	NoAchievements      int        `json:"no_achievements"`
+	PersonalUnavailable int        `json:"personal_unavailable"`
+	SupportUnknown      int        `json:"support_unknown"`
+	ZeroUnlocks         int        `json:"zero_unlocks"`
+	ArtworkRevision     uint64     `json:"artwork_revision"`
+	ArtworkPending      int        `json:"artwork_pending"`
+	NextSync            string     `json:"next_sync"`
+}
+
+func (s SyncState) ProgressText() string {
+	if !s.Running {
+		return ""
+	}
+	if s.Total <= 0 {
+		return "Preparing…"
+	}
+	return fmt.Sprintf("%d / %d (%d%%)", s.Done, s.Total, 100*s.Done/s.Total)
+}
+
+func (s SyncState) UnknownCount() int { return s.PersonalUnavailable + s.SupportUnknown }
 
 func (a *App) startSync(id string) bool {
 	a.mu.Lock()
@@ -320,167 +349,4 @@ func (a *App) syncSnapshotLocked() SyncState {
 	state.ArtworkPending = len(a.iconPending)
 	state.Update = a.update
 	return state
-}
-
-func (a *App) schedule() {
-	a.mu.Lock()
-	ids := []string{}
-	for id, g := range a.db.Games {
-		if g.Tracked && validAppID(id) {
-			ids = append(ids, id)
-		}
-	}
-	var startupProfile *Config
-	if a.config != nil {
-		due, enabled := a.nextScheduledLocked(time.Now())
-		if !enabled || due.After(time.Now()) {
-			c := *a.config
-			startupProfile = &c
-		}
-	}
-	a.mu.Unlock()
-	if startupProfile != nil {
-		go a.refreshProfile(*startupProfile)
-	}
-	for _, id := range ids {
-		a.queueIcon(id, false)
-	}
-	for {
-		if a.ctx.Err() != nil {
-			return
-		}
-		a.mu.Lock()
-		now := time.Now()
-		due, enabled := a.nextScheduledLocked(now)
-		if enabled && !a.syncState.Running && !due.After(now) {
-			a.startSyncLocked("")
-		}
-		running := a.syncState.Running
-		a.mu.Unlock()
-		var timer *time.Timer
-		var timerC <-chan time.Time
-		if enabled && !running {
-			timer = time.NewTimer(max(time.Until(due), time.Millisecond))
-			timerC = timer.C
-		}
-		select {
-		case <-a.ctx.Done():
-			if timer != nil {
-				timer.Stop()
-			}
-			return
-		case <-a.scheduleWake:
-		case <-timerC:
-		}
-		if timer != nil {
-			timer.Stop()
-		}
-	}
-}
-
-func (a *App) queueIcon(id string, refresh bool) {
-	if a.ctx.Err() != nil || !validAppID(id) {
-		return
-	}
-	a.mu.Lock()
-	g, exists := a.db.Games[id]
-	if !exists || !g.Tracked || a.iconPending[id] {
-		a.mu.Unlock()
-		return
-	}
-	path := filepath.Join(a.dir, "icons", id+".jpg")
-	if validCachedIcon(path) {
-		if !refresh && g.IconError == "" && (g.IconAttempt != "" || g.IconHash == "") {
-			a.mu.Unlock()
-			return
-		}
-	} else if _, err := os.Stat(path); err == nil {
-		_ = os.Remove(path)
-		refresh = true
-	}
-	if t, e := time.Parse(time.RFC3339, g.IconAttempt); !refresh && e == nil && time.Since(t) < 24*time.Hour {
-		a.mu.Unlock()
-		return
-	}
-	a.iconPending[id] = true
-	a.mu.Unlock()
-	go func() {
-		select {
-		case a.iconSlots <- struct{}{}:
-		case <-a.ctx.Done():
-			a.mu.Lock()
-			delete(a.iconPending, id)
-			a.mu.Unlock()
-			return
-		}
-		defer func() { <-a.iconSlots }()
-		ctx, cancel := context.WithTimeout(a.ctx, 50*time.Second)
-		defer cancel()
-		hash, err := a.steam.fetchIcon(ctx, a.dir, id, g.IconHash, refresh)
-		a.mu.Lock()
-		cur := a.db.Games[id]
-		changed := cur.IconHash != g.IconHash
-		if !changed {
-			cur.IconAttempt = timestamp(time.Now())
-			if err != nil {
-				cur.IconError = err.Error()
-			} else {
-				if cur.IconHash == "" {
-					cur.IconHash = hash
-				}
-				cur.IconError = ""
-			}
-		}
-		a.artworkRevision++
-		a.db.Games[id] = cur
-		delete(a.iconPending, id)
-		if e := a.saveLocked(); e != nil {
-			log.Print("Icon checkpoint failed: ", e)
-		}
-		a.mu.Unlock()
-		if changed {
-			a.queueIcon(id, false)
-		}
-	}()
-}
-
-func (a *App) wakeScheduler() {
-	select {
-	case a.scheduleWake <- struct{}{}:
-	default:
-	}
-}
-
-func (a *App) nextScheduledLocked(now time.Time) (time.Time, bool) {
-	if a.config == nil || a.config.APIKey == "" || a.config.intervalHours() == 0 {
-		return time.Time{}, false
-	}
-	due := now
-	if last, err := time.Parse(time.RFC3339, a.db.LastSync); err == nil {
-		due = last.Add(time.Duration(a.config.intervalHours()) * time.Hour)
-	}
-	if a.syncRetryAt.After(due) {
-		due = a.syncRetryAt
-	}
-	return due, true
-}
-
-func (a *App) nextSyncDisplayLocked(tz *time.Location, now time.Time) string {
-	if a.config != nil && a.config.APIKey == "" {
-		return "API key required"
-	}
-	due, enabled := a.nextScheduledLocked(now)
-	if !enabled {
-		return "Disabled"
-	}
-	if a.syncState.Running && !a.syncState.Individual {
-		return "After current sync"
-	}
-	if !due.After(now) {
-		if a.syncState.Running {
-			return "After current sync"
-		}
-		return "Due now"
-	}
-	return displayTime(timestamp(due), tz)
 }
