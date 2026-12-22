@@ -1126,7 +1126,7 @@ func TestRenameAndAssetRoutes(t *testing.T) {
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
 	a.db.Games["5324440"] = Game{Name: "App 5324440", Tracked: true}
 	h := a.router()
-	for _, path := range []string{"/css/bootstrap.min.css", "/css/style.css", "/css/dashboard.css", "/css/sync.css", "/css/dialogs.css", "/css/forms.css", "/css/responsive.css", "/js/app.js", "/timezones.json"} {
+	for _, path := range []string{"/css/bootstrap.min.css", "/css/style.css", "/css/dashboard.css", "/css/sync.css", "/css/dialogs.css", "/css/forms.css", "/css/responsive.css", "/js/app.js", "/js/forms.js", "/js/dialogs.js", "/js/dashboard.js", "/js/sync.js", "/timezones.json"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || w.Body.Len() == 0 || w.Header().Get("Cache-Control") != "no-cache" {
