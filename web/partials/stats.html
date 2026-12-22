@@ -1,0 +1,46 @@
+{{define "stats"}}
+    <dialog id="stats" class="drawer">
+        <div class="dialog-head">
+            <h2>Stats</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-close title="Close" aria-label="Close">{{template "icon" "x-lg"}}</button>
+        </div>
+        <section class="drawer-section">
+            <h3>Completed by year</h3>
+            {{if .Years}}
+                <table class="annual-table" aria-label="Completions by calendar year">
+                    <thead>
+                        <tr>
+                            <th scope="col">Year</th>
+                            <th scope="col">Games</th>
+                            <th scope="col" title="Completed extra sets">Extra sets</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{range .Years}}
+                            <tr{{if and (not .Games) (not .ExtraSets)}} class="empty-year"{{end}}>
+                                <th scope="row">{{.Year}}</th>
+                                <td>{{.Games}}</td>
+                                <td>{{.ExtraSets}}</td>
+                            </tr>
+                        {{end}}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th scope="row">Total</th>
+                            <td>{{.YearGames}}</td>
+                            <td>{{.YearExtraSets}}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            {{else}}
+                <p class="muted">No dated completions yet.</p>
+            {{end}}
+            {{if .Undated}}
+                <div class="year-row">
+                    <strong>Unknown date</strong>
+                    <span>{{.Undated}} completions</span>
+                </div>
+            {{end}}
+        </section>
+    </dialog>
+{{end}}

@@ -1,0 +1,12 @@
+{{define "toolbar"}}
+    <div class="intro">
+        <div class="toolbar">
+            <form method="post" action="/sync">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <button id="sync-button" class="btn btn-outline-secondary" type="submit" {{if .Sync.Running}}disabled{{end}}>{{template "icon" "arrow-clockwise"}} Sync</button>
+            </form>
+            <button class="btn btn-outline-secondary" type="button" data-open="stats">{{template "icon" "bar-chart"}} Stats</button>
+            <button class="btn btn-primary" type="button" data-open="add">{{template "icon" "plus-lg"}} Add</button>
+        </div>
+    </div>
+{{end}}

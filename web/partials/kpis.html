@@ -1,0 +1,24 @@
+{{define "kpis"}}
+    <div class="kpis">
+        <button class="kpi" data-filter="all">
+            <span>Tracked games</span>
+            <strong>{{len .Rows}}</strong>
+            <small>All games in your list</small>
+        </button>
+        <button class="kpi kpi-complete" data-filter="Completed">
+            <span>Completed</span>
+            <strong>{{.Completed}}</strong>
+            <small>100% of all achievements</small>
+        </button>
+        <button class="kpi kpi-recomplete" data-filter="Recomplete">
+            <span>Recomplete</span>
+            <strong>{{.Recomplete}}</strong>
+            <small>Previously completed</small>
+        </button>
+        <button class="kpi" data-filter="In progress">
+            <span>In progress</span>
+            <strong>{{.InProgress}}</strong>
+            <small>Tracked but not yet at 100%</small>
+        </button>
+    </div>
+{{end}}

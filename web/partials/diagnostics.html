@@ -1,0 +1,21 @@
+{{define "diagnostics"}}
+    <section class="drawer-section">
+        <h3>Diagnostics</h3>
+        <form method="post" action="/diagnostics">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <label class="form-label" for="test-id">Test App ID (optional)</label>
+            <input id="test-id" class="form-control mb-2" name="id" inputmode="numeric" pattern="[0-9]{1,10}" value="{{.TestID}}" placeholder="e.g. 730">
+            <button type="submit" class="btn btn-outline-secondary w-100" id="test-connection">{{template "icon" "arrow-clockwise"}} <span id="test-connection-label">Test</span></button>
+        </form>
+        {{if .Diagnostics}}
+            <div class="mt-3" aria-live="polite">
+                {{range .Diagnostics}}
+                    <div class="diag-result">
+                        <strong>{{.Name}} <span class="{{if .OK}}diag-ok{{else if .Optional}}muted{{else}}diag-warning{{end}}">{{if .OK}}OK{{else if .Optional}}Optional{{else}}Unavailable{{end}}</span></strong>
+                        <div class="form-text">{{.Result}}</div>
+                    </div>
+                {{end}}
+            </div>
+        {{end}}
+    </section>
+{{end}}

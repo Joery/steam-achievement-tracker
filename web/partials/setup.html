@@ -1,0 +1,40 @@
+{{define "setup"}}
+    <p class="muted">Connect your Steam account. All data stays locally.</p>
+    <form method="post" action="/setup">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="mb-3">
+            <label class="form-label" for="profile">Steam profile URL or SteamID64</label>
+            <input class="form-control" id="profile" name="profile" value="{{.Profile}}" placeholder="https://steamcommunity.com/id/yourname/" required>
+            <div class="form-text">Use the API key belonging to this account.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="api_key">Steam Web API key</label>
+            <input class="form-control" type="password" name="api_key" id="api_key" minlength="32" maxlength="32" autocomplete="off" required>
+            <div class="form-text">
+                <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer">Open Steam API</a>. Never share it.
+            </div>
+            <label class="form-label mt-2" for="domain">Domain for Steam registration</label>
+            <div class="input-group">
+                <input class="form-control" id="domain" value="localhost" aria-label="Domain for Steam API key registration">
+                <button class="btn btn-outline-secondary" type="button" id="copy-domain">{{template "icon" "copy"}} Copy</button>
+            </div>
+            <div class="form-text" id="domain-status" aria-live="polite">Detected from the browser address, edit if needed.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="timezone">Time zone</label>
+            <input class="form-control" id="timezone" name="timezone" value="{{.TimeZone}}" placeholder="Search or choose a time zone" list="timezones" data-detect-zone="true" required>
+            <div class="form-text">Automatically detected from your browser. Type to filter the time zone list.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">Application password</label>
+            <input class="form-control" type="password" id="password" name="password" minlength="12" autocomplete="new-password" required>
+            <div class="form-text">At least 12 characters. Don't use your Steam password.</div>
+        </div>
+        <div class="mb-4">
+            <label class="form-label" for="confirm">Confirm password</label>
+            <input class="form-control" type="password" name="confirm" id="confirm" minlength="12" autocomplete="new-password" required>
+        </div>
+        <button class="btn btn-primary w-100" type="submit" id="setup-submit">Validate and initialize SAT</button>
+        <p class="form-text" id="setup-progress" hidden>Checking Steam connection…</p>
+    </form>
+{{end}}

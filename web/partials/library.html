@@ -1,0 +1,126 @@
+{{define "library"}}
+    <section class="library-panel">
+        <div class="library-tools">
+            <div class="filters" aria-label="Filter games">
+                <button type="button" class="filter active" data-filter="all">All (<span class="filter-count">{{len .Rows}}</span>)</button>
+                <button type="button" class="filter" data-filter="Completed">Completed (<span class="filter-count">{{.Completed}}</span>)</button>
+                <button type="button" class="filter" data-filter="Recomplete">Recomplete (<span class="filter-count">{{.Recomplete}}</span>)</button>
+                <button type="button" class="filter" data-filter="In progress">In progress (<span class="filter-count">{{.InProgress}}</span>)</button>
+                <button type="button" class="filter" data-filter="Unknown">Unknown (<span class="filter-count">{{.Unknown}}</span>)</button>
+                <button type="button" class="filter" data-filter="Hidden">Hidden (<span class="filter-count">{{.HiddenCount}}</span>)</button>
+            </div>
+            <input id="game-search" class="form-control search" type="search" placeholder="Search name or App ID..." aria-label="Search tracked games">
+        </div>
+        <div class="table-responsive">
+            <table class="table sat-table align-middle mb-0" id="games-table">
+                <thead>
+                    <tr>
+                        <th>
+                            <button data-sort="name">Game <span>↕</span></button>
+                        </th>
+                        <th>
+                            <button data-sort="id">App ID <span>↕</span></button>
+                        </th>
+                        <th>
+                            <button data-sort="my">My total <span>↕</span></button>
+                        </th>
+                        <th>
+                            <button data-sort="total">Game total <span>↕</span></button>
+                        </th>
+                        <th>
+                            <button data-sort="percent">Progress <span>↕</span></button>
+                        </th>
+                        <th>
+                            <button data-sort="status">Status <span>↕</span></button>
+                        </th>
+                        <th>Steam status</th>
+                        <th>
+                            <button data-sort="date">Last achievement <span>↕</span></button>
+                        </th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .AllRows}}
+                        <tr {{if .Hidden}}hidden{{end}} data-hidden="{{.Hidden}}" data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.SortDate}}">
+                            <td>
+                                <div class="game-cell">
+                                    {{if .HasIcon}}
+                                        <img class="game-icon" src="/icons/{{.ID}}.jpg?v={{.IconAttempt}}" {{if .IconError}}title="Icon refresh failed: {{.IconError}}" {{end}}alt="" loading="lazy">
+                                    {{else}}
+                                        <span class="game-icon placeholder-icon" title="{{if .IconError}}{{.IconError}}{{else}}Icon unavailable{{end}}" aria-label="Icon unavailable">#</span>
+                                    {{end}}
+                                    <div>
+                                        <a class="game-name" href="https://steamcommunity.com/profiles/{{$.SteamID}}/achievements/{{.ID}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a>
+                                        {{if .Error}}
+                                            <small class="game-note text-warning" title="{{.Error}}">Unavailable data</small>
+                                        {{else if .Warning}}
+                                            <small class="game-note text-warning" title="{{.Warning}}">Partial data</small>
+                                        {{end}}
+                                        {{if gt (len .Sets) 1}}
+                                            <details class="sets">
+                                                <summary>{{len .Sets}} achievement sets{{if .SetsStale}} (last known){{end}}</summary>
+                                                {{range .SetRows}}
+                                                    <div>{{.Name}}: {{.Unlocked}}/{{.Total}}{{if ne .Date "—"}} · {{.Date}}{{end}}</div>
+                                                {{end}}
+                                            </details>
+                                        {{end}}
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="mono muted" title="{{if .Discovery}}Discovered via {{.Discovery}}{{else}}Discovery source not recorded{{end}}">{{.ID}}</td>
+                            <td class="number">{{if .HasUnlocked}}{{.MyTotal}}{{else}}—{{end}}</td>
+                            <td class="number">{{if .HasTotal}}{{.GameTotal}}{{else}}—{{end}}</td>
+                            <td>
+                                <div class="progress-cell">
+                                    {{if .Known}}
+                                        <progress class="game-progress {{.StatusClass}}" value="{{.Percentage}}" max="100"></progress>
+                                        <span>{{.Percentage}}%</span>
+                                    {{else}}
+                                        <span class="muted">—</span>
+                                    {{end}}
+                                </div>
+                            </td>
+                            <td>
+                                <span class="status-pill {{.StatusClass}}">{{.StatusLabel}}</span>
+                            </td>
+                            <td class="steam-status" title="Steam-recognized game completion">
+                                <span class="steam-{{.SteamStatusClass}}">{{.SteamStatus}}</span>
+                                {{if .CompletedSets}}
+                                    <small class="steam-set-count">{{.CompletedSets}}</small>
+                                {{end}}
+                            </td>
+                            <td class="mono date-cell">{{.Date}}</td>
+                            <td class="text-end">
+                                <div class="row-actions">
+                                    <form method="post" action="/sync">
+                                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                        <input type="hidden" name="id" value="{{.ID}}">
+                                        <button class="btn btn-sm btn-outline-secondary" type="submit" title="Refresh" aria-label="Refresh {{.Name}}">{{template "icon" "arrow-clockwise"}}</button>
+                                    </form>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-rename-id="{{.ID}}" data-rename-name="{{.Name}}" title="Edit" aria-label="Edit {{.Name}}">{{template "icon" "pencil"}}</button>
+                                    <form method="post" action="/hide">
+                                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                        <input type="hidden" name="id" value="{{.ID}}">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="{{if .Hidden}}unhide{{else}}hide{{end}}" title="{{if .Hidden}}Unhide{{else}}Hide{{end}}" aria-label="{{if .Hidden}}Unhide{{else}}Hide{{end}} {{.Name}}">{{if .Hidden}}{{template "icon" "eye"}}{{else}}{{template "icon" "eye-slash"}}{{end}}</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            <div class="empty-state" id="no-games" {{if .Rows}}hidden{{end}}>
+                <strong>No tracked games match this view.</strong>
+                <p>Sync, import a CSV, or add a game manually.</p>
+            </div>
+        </div>
+        <div class="library-footer">
+            <span id="visible-count">{{len .Rows}} games</span>
+            <div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-open="import">{{template "icon" "upload"}} Import CSV</button>
+                <a href="/export" class="btn btn-sm btn-outline-secondary">{{template "icon" "download"}} Export CSV</a>
+            </div>
+        </div>
+    </section>
+{{end}}

@@ -1,0 +1,20 @@
+{{define "import"}}
+    <dialog id="import" class="modal-panel">
+        <div class="dialog-head">
+            <h2>Import CSV</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-close>{{template "icon" "x-lg"}} Close</button>
+        </div>
+        <p>Import tracked games by Steam App ID. Existing synchronized values are preserved.</p>
+        <p class="muted small">Supported columns: Game, App ID, My total, Game total, Last achievement. Dates must be YYYY-MM-DD or ISO timestamps.</p>
+        <form method="post" action="/import" enctype="multipart/form-data">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="file" class="form-control mb-3" accept=".csv,text/csv" name="csv" required>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" value="1" id="historical" name="historical">
+                <label for="historical" class="form-check-label">Treat all imported games as previously completed</label>
+                <div class="form-text">Enable only for exports of your historical completed list.</div>
+            </div>
+            <button type="submit" class="btn btn-primary">{{template "icon" "upload"}} Import</button>
+        </form>
+    </dialog>
+{{end}}

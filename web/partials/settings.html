@@ -1,0 +1,44 @@
+{{define "settings"}}
+    <p class="muted">Connected to {{.SteamName}} ({{.SteamID}}).</p>
+    <form method="post" action="/settings">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="mb-3">
+            <label class="form-label" for="timezone">Time zone</label>
+            <input class="form-control" id="timezone" name="timezone" value="{{.TimeZone}}" list="timezones" placeholder="Search or choose a time zone" required>
+        </div>
+        <section class="drawer-section mb-3">
+            <h3>Synchronization</h3>
+            <label class="form-label" for="sync-interval">Automatic sync interval</label>
+            <select class="form-select" id="sync-interval" name="sync_interval_hours">
+                {{range .Intervals}}
+                    <option value="{{.Hours}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+                {{end}}
+            </select>
+            <div class="schedule-row">
+                <span>Last sync</span>
+                <strong>{{if .LastSync}}{{.LastSync}}{{else}}—{{end}}</strong>
+            </div>
+            <div class="schedule-row">
+                <span>Next sync</span>
+                <strong>{{.NextSync}}</strong>
+            </div>
+        </section>
+        <div class="mb-3">
+            <label class="form-label" for="api_key">Steam Web API key</label>
+            <input class="form-control" type="password" id="api_key" name="api_key" autocomplete="off" placeholder="{{if .KeyRequired}}Enter your Steam API key{{else}}Leave blank to keep current key{{end}}" {{if .KeyRequired}}required{{end}} minlength="32" maxlength="32">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">New password</label>
+            <input class="form-control" type="password" id="password" name="password" minlength="12" autocomplete="new-password">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="confirm">Confirm new password</label>
+            <input class="form-control" type="password" id="confirm" name="confirm" autocomplete="new-password">
+        </div>
+        <div class="mb-4">
+            <label class="form-label" for="current_password">Current password</label>
+            <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary w-100">{{template "icon" "gear"}} Save settings</button>
+    </form>
+{{end}}

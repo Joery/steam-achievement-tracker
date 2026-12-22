@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-//go:embed web/*.html web/css/* web/js/* web/img/* web/timezones.json
+//go:embed web/*.html web/partials/*.html web/css/* web/js/* web/img/* web/timezones.json
 var webFS embed.FS
 
 func (a *App) render(w http.ResponseWriter, name string, data any) {

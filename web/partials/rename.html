@@ -1,0 +1,16 @@
+{{define "rename"}}
+    <dialog id="rename" class="modal-panel">
+        <div class="dialog-head">
+            <h2>Edit name</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-close>{{template "icon" "x-lg"}} Close</button>
+        </div>
+        <form method="post" action="/rename">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="id" id="rename-id">
+            <label class="form-label" for="rename-name">Game name</label>
+            <input class="form-control mb-2" id="rename-name" name="name" maxlength="250">
+            <p class="form-text">Clear the name to restore original.</p>
+            <button class="btn btn-primary" type="submit">{{template "icon" "pencil"}} Save</button>
+        </form>
+    </dialog>
+{{end}}

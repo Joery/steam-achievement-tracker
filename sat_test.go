@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"io/fs"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -1273,7 +1274,15 @@ func TestInterfaceIcons(t *testing.T) {
 		}
 	}
 	re := regexp.MustCompile(`template "icon" "([a-z-]+)"`)
-	for _, file := range []string{"web/dashboard.html", "web/login.html", "web/shared.html"} {
+	files, err := fs.Glob(webFS, "web/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	partials, err := fs.Glob(webFS, "web/partials/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range append(files, partials...) {
 		content, err := webFS.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

@@ -1,0 +1,45 @@
+{{define "add"}}
+    <dialog id="add" class="modal-panel">
+        <div class="dialog-head">
+            <div>
+                <h2>Add</h2>
+            </div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-close>{{template "icon" "x-lg"}} Close</button>
+        </div>
+        <p class="muted">Suggested games from your library, based on completion percentage.</p>
+        <input class="form-control mb-3" type="search" id="suggestion-search" placeholder="Search library..." aria-label="Search available games">
+        <div class="suggestions">
+            {{range .SuggestionGroups}}
+                <section class="suggestion-group">
+                    <h3>{{.Title}}</h3>
+                    {{range .Rows}}
+                        <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
+                            <div>
+                                <strong>{{.Name}}</strong>
+                                <small>{{.ID}} · {{if .HasUnlocked}}{{.MyTotal}}{{else}}?{{end}}/{{.GameTotal}}{{if .Known}} · {{.Percentage}}%{{end}}</small>
+                            </div>
+                            <form method="post" action="/track">
+                                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                <input type="hidden" name="id" value="{{.ID}}">
+                                <button type="submit" class="btn btn-outline-primary btn-sm">{{template "icon" "plus-lg"}} Add</button>
+                            </form>
+                        </div>
+                    {{end}}
+                </section>
+            {{else}}
+                <p class="muted">No suggestions yet. Run a full library sync.</p>
+            {{end}}
+        </div>
+        <div class="drawer-section">
+            <h3>Add by App ID</h3>
+            <form method="post" action="/track">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <label class="form-label" for="manual-id">Steam App ID</label>
+                <input id="manual-id" class="form-control mb-2" name="id" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Steam App ID" required>
+                <label class="form-label" for="manual-name">Game name (optional)</label>
+                <input id="manual-name" class="form-control mb-2" name="name" maxlength="250">
+                <button class="btn btn-primary" type="submit">{{template "icon" "plus-lg"}} Add</button>
+            </form>
+        </div>
+    </dialog>
+{{end}}

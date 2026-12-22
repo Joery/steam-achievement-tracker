@@ -1,0 +1,10 @@
+{{define "sign-in"}}
+    <form method="post" action="/login">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="mb-4">
+            <label class="form-label" for="password">Password</label>
+            <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required autofocus>
+        </div>
+        <button type="submit" class="btn btn-primary w-100">Sign in</button>
+    </form>
+{{end}}

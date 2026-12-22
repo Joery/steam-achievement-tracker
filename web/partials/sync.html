@@ -1,0 +1,21 @@
+{{define "sync"}}
+    <section class="sync-strip" id="sync-strip" data-running="{{.Sync.Running}}" data-warning="{{.Sync.Warning}}" data-artwork-revision="{{.Sync.ArtworkRevision}}">
+        <div>
+            <span class="sync-indicator"></span>
+            <strong id="sync-message">{{if .Sync.Message}}{{.Sync.Message}}{{else}}Ready to sync{{end}}</strong>
+            <small id="last-sync">{{if .LastSync}}Last full sync: {{.LastSync}}{{else}}No full sync yet{{end}}</small>
+            <small id="next-sync">Next scheduled sync: {{.NextSync}}</small>
+            <small id="full-summary">{{if .Sync.Individual}}{{.Sync.FullSummary}}{{end}}</small>
+            <div class="sync-details" id="sync-details" {{if or (not .Sync.Running) .Sync.Individual}}hidden{{end}}>
+                <span id="sync-good">{{.Sync.WithAchievements}} with achievements</span>
+                <span id="sync-zero">{{.Sync.ZeroUnlocks}} not started</span>
+                <span id="sync-no">{{.Sync.NoAchievements}} without achievements</span>
+                <span id="sync-unknown">{{.Sync.UnknownCount}} unknown</span>
+            </div>
+        </div>
+        <div class="sync-progress">
+            <progress id="sync-progress" max="{{if .Sync.Total}}{{.Sync.Total}}{{else}}1{{end}}" value="{{.Sync.Done}}"></progress>
+            <span id="sync-count">{{.Sync.ProgressText}}</span>
+        </div>
+    </section>
+{{end}}

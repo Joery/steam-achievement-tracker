@@ -1,0 +1,24 @@
+{{define "header"}}
+    <header class="topbar">
+        <div class="topbar-inner">
+            {{template "brand" .}}
+            <nav class="header-actions">
+                <a href="https://steamcommunity.com/profiles/{{.SteamID}}/" target="_blank" rel="noopener noreferrer" class="account">
+                    {{if .HasAvatar}}
+                        <img class="account-avatar" src="/avatar.jpg?v={{.AvatarHash}}" alt="" width="28" height="28">
+                    {{end}}
+                    <span>{{.SteamName}}</span>
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="theme-toggle" title="Light mode" aria-label="Light mode">
+                    <span class="theme-icon-light">{{template "icon" "sun"}}</span>
+                    <span class="theme-icon-dark">{{template "icon" "moon-stars"}}</span>
+                </button>
+                <a href="/settings" class="btn btn-sm btn-outline-secondary" title="Settings" aria-label="Settings">{{template "icon" "gear"}}</a>
+                <form method="post" action="/logout">
+                    <input type="hidden" name="csrf" value="{{.CSRF}}">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" title="Log out" aria-label="Log out">{{template "icon" "box-arrow-right"}}</button>
+                </form>
+            </nav>
+        </div>
+    </header>
+{{end}}
