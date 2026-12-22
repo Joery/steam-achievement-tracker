@@ -11,15 +11,24 @@
         let sortKey = 'name';
         let direction = 1;
         const search = document.getElementById('game-search');
-        function updateView() {
+        function dismissMessage() {
+            document.getElementById('dashboard-message')?.remove();
+        }
+        document.getElementById('dismiss-message')?.addEventListener('click', dismissMessage);
+        function updateView(changed = false) {
             const view = viewName(filter);
             const params = new URLSearchParams(location.search);
-            if (view === 'all')
-                params.delete('view');
-            else
-                params.set('view', view);
-            const query = params.toString();
-            history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash);
+            if (changed) {
+                if (view === 'all')
+                    params.delete('view');
+                else
+                    params.set('view', view);
+            }
+            if (changed || params.has('message')) {
+                params.delete('message');
+                const query = params.toString();
+                history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash);
+            }
             syncForms.forEach(form => {
                 form.action = view === 'all' ? '/sync' : `/sync?view=${view}`;
             });
@@ -56,8 +65,9 @@
         }
         search.addEventListener('input', apply);
         document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => {
+            dismissMessage();
             filter = button.dataset.filter;
-            updateView();
+            updateView(true);
             apply();
         }));
         document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => {

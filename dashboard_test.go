@@ -389,6 +389,16 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 			t.Errorf("Missing settings content: %q", want)
 		}
 	}
+	notice := get("/?view=hidden&message=Game+name+saved+%3Ctest%3E", true)
+	for _, want := range []string{
+		`id="dashboard-message" role="status"`,
+		`Game name saved &lt;test&gt;`,
+		`id="dismiss-message" aria-label="Dismiss message"`,
+	} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("Missing dashboard feedback: %q", want)
+		}
+	}
 	yes, no := true, false
 	a.db.Games = map[string]Game{
 		"101": {Name: "Single complete", Tracked: true, Known: true, MyTotal: 1, GameTotal: 1, IconAttempt: "2026-01-01T00:00:00Z", Sets: []AchievementSet{{ID: "0", Base: true, Total: 1, Unlocked: 1, OfficialComplete: &yes}}},

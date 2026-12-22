@@ -12,7 +12,12 @@
         <main class="container-fluid sat-main">
             {{template "toolbar" .}}
             {{if .Message}}
-                <div class="alert alert-info">{{.Message}}</div>
+                <div class="alert alert-info d-flex align-items-center justify-content-between gap-2" id="dashboard-message" role="status">
+                    <span class="text-break">{{.Message}}</span>
+                    <button type="button" class="btn btn-sm text-reset" id="dismiss-message" aria-label="Dismiss message">
+                        {{template "icon" "x-lg"}}
+                    </button>
+                </div>
             {{end}}
             {{template "kpis" .}}
             {{template "sync" .}}
