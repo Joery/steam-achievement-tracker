@@ -1,0 +1,145 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestPermissionPauseAndSyncSummary(t *testing.T) {
+	playerCalls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":5,"games":[{"appid":101,"name":"One","has_community_visible_stats":true},{"appid":102,"name":"Two","has_community_visible_stats":true},{"appid":103,"name":"Three","has_community_visible_stats":true},{"appid":104,"name":"Four","has_community_visible_stats":true},{"appid":105,"name":"Five","has_community_visible_stats":true}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			playerCalls.Add(1)
+			w.WriteHeader(403)
+			fmt.Fprint(w, `<p>Profile is private</p>`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a, e := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a.config = &Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32), TimeZone: "UTC"}
+	a.syncState = SyncState{Running: true}
+	a.runSync(*a.config, "")
+	st := a.syncSnapshot()
+	if st.Running || !st.Warning || st.Done != 3 || st.Total != 5 || st.PersonalUnavailable != 3 || playerCalls.Load() != 3 || st.LastSync != "" || !strings.Contains(st.Message, "paused") {
+		t.Fatalf("%+v / calls %d", st, playerCalls.Load())
+	}
+	for _, g := range a.db.Games {
+		if g.HasUnlocked() || g.Complete() {
+			t.Fatalf("Invented personal count: %+v", g)
+		}
+	}
+}
+
+func TestQueueIndividualSync(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{TimeZone: "UTC", APIKey: strings.Repeat("a", 32)}
+	a.syncState.Running = true
+	if !a.startSync("123") || !a.startSync("123") || a.startSync("") || len(a.pending) != 1 || !a.pending["123"] {
+		t.Fatal("Individual queue not deduplicated")
+	}
+}
+
+func TestSyncProgressText(t *testing.T) {
+	tests := []struct {
+		state SyncState
+		want  string
+	}{
+		{SyncState{}, ""},
+		{SyncState{Running: true}, "Preparing…"},
+		{SyncState{Running: true, Total: 1000}, "0 / 1000 (0%)"},
+		{SyncState{Running: true, Done: 500, Total: 1000}, "500 / 1000 (50%)"},
+		{SyncState{Running: true, Done: 1, Total: 3}, "1 / 3 (33%)"},
+		{SyncState{Running: true, Done: 1000, Total: 1000}, "1000 / 1000 (100%)"},
+		{SyncState{Done: 1000, Total: 1000}, ""},
+	}
+	for _, tt := range tests {
+		if got := tt.state.ProgressText(); got != tt.want {
+			t.Errorf("ProgressText(%+v) = %q, want %q", tt.state, got, tt.want)
+		}
+	}
+}
+
+func TestSyncProgressRendering(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC"}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.syncState = SyncState{Running: true, Done: 500, Total: 1000, Message: "Synchronizing"}
+	h := a.router()
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("GET %s: %d", path, w.Code)
+		}
+		return w
+	}
+	for i := 0; i < 2; i++ {
+		body := get("/").Body.String()
+		if !strings.Contains(body, `id="sync-count">500 / 1000 (50%)</span>`) || !strings.Contains(body, "</html>") {
+			t.Fatal("Sync progress missing from dashboard")
+		}
+	}
+	var response struct {
+		Running      bool   `json:"running"`
+		Done         int    `json:"done"`
+		Total        int    `json:"total"`
+		ProgressText string `json:"progress_text"`
+	}
+	if err := json.Unmarshal(get("/api/sync").Body.Bytes(), &response); err != nil || !response.Running || response.Done != 500 || response.Total != 1000 || response.ProgressText != "500 / 1000 (50%)" {
+		t.Fatalf("Invalid sync API response: %+v, %v", response, err)
+	}
+	a.syncState.Running = false
+	if err := json.Unmarshal(get("/api/sync").Body.Bytes(), &response); err != nil || response.Running || response.ProgressText != "" {
+		t.Fatalf("Progress still displayed after sync: %+v, %v", response, err)
+	}
+}
+
+func TestCompactSyncSummary(t *testing.T) {
+	old := "Synchronization finished: 5 games · 2 with achievements (1 completed, 1 not started) · 1 without achievements · 1 personal data unavailable · 1 support unknown"
+	want := "Sync finished: 5 games · 2 with achievements · 1 without achievements · 2 unknown"
+	if got := shortSyncMessage(old); got != want {
+		t.Fatalf("Got %q, want %q", got, want)
+	}
+	dir := t.TempDir()
+	if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: 1, LastSummary: old}, false); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.db.LastSummary != want || a.syncState.Message != want || a.syncSnapshot().FullSummary != want {
+		t.Fatal("Saved sync summary was not normalized")
+	}
+	if got := (SyncState{PersonalUnavailable: 1, SupportUnknown: 2}).UnknownCount(); got != 3 {
+		t.Fatal(got)
+	}
+}

@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestReadOnlyDiagnostics(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUser/GetPlayerSummaries/v2/":
+			fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Example"}]}}`)
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":0,"games":[]}}`)
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer server.Close()
+	a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC", APIKey: strings.Repeat("a", 32)}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	a.db.Games["123"] = Game{Name: "Existing", Known: true, Tracked: true, MyTotal: 2, GameTotal: 2}
+	before := a.db.Games["123"]
+	req := httptest.NewRequest("POST", "/diagnostics", strings.NewReader("csrf=csrf&id=123"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback GetPlayerAchievements") || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
+		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
+	var fail atomic.Bool
+	var fallbackCalls, metadataCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUser/GetPlayerSummaries/v2/":
+			fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Test"}]}}`)
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":1,"games":[{"appid":101,"name":"Example"}]}}`)
+		case "/IPlayerService/GetAchievementsProgress/v1/":
+			w.WriteHeader(403)
+		case "/IPlayerService/GetGameAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			if fail.Load() {
+				w.WriteHeader(403)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			fallbackCalls.Add(1)
+			w.WriteHeader(403)
+		case "/IStoreBrowseService/GetItems/v1/":
+			metadataCalls.Add(1)
+			w.WriteHeader(404)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.db.Games["101"] = Game{Name: "Example", Known: true, MyTotal: 1, GameTotal: 2}
+	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
+	report := a.diagnose(context.Background(), c, "101")
+	if metadataCalls.Load() != 0 {
+		t.Fatal("Read-only diagnostics requested icon metadata")
+	}
+	if fallbackCalls.Load() != 0 {
+		t.Fatal("Fallback called after primary success")
+	}
+	for _, d := range report {
+		if d.Name == "Fallback GetPlayerAchievements" && !d.Optional {
+			t.Fatal("Fallback failure incorrectly presented as required")
+		}
+	}
+	fail.Store(true)
+	report = a.diagnose(context.Background(), c, "101")
+	if metadataCalls.Load() != 0 {
+		t.Fatal("Read-only diagnostics requested icon metadata")
+	}
+	for _, d := range report {
+		if d.Name == "Personal access" && !d.OK {
+			return
+		}
+	}
+	t.Fatal("Diagnostics did not report unavailable live data")
+}

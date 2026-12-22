@@ -1,0 +1,363 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestFallbackPartialCounts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"gameName":"Unplayed Game","availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, e := s.fallbackAchievementStats(context.Background(), Config{}, "123", Game{})
+	if e == nil || !g.HasTotal() || g.GameTotal != 2 || g.HasUnlocked() || g.Complete() {
+		t.Fatalf("Unexpected partial stats: %+v, %v", g, e)
+	}
+}
+
+func TestCompletionLifecycle(t *testing.T) {
+	var stage atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("cachebuster") == "" {
+			t.Error("Missing cachebuster")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			if stage.Load() == 0 {
+				fmt.Fprint(w, `{"game":{"gameName":"Test","availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+			} else {
+				fmt.Fprint(w, `{"game":{"gameName":"Test","availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+			}
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			switch stage.Load() {
+			case 0, 1:
+				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1735689600}]}}`)
+			case 2:
+				fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1735689600},{"apiname":"b","achieved":1,"unlocktime":1767225600}]}}`)
+			default:
+				w.WriteHeader(403)
+			}
+		default:
+			t.Error("Unexpected path", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	c := Config{APIKey: "test", SteamID: "76561198000000000"}
+	ctx := context.Background()
+	g, e := s.fallbackAchievementStats(ctx, c, "123", Game{})
+	if e != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.GameTotal != 1 || g.LastCompleted != "2025-01-01T00:00:00Z" {
+		t.Fatalf("Initial: %+v %v", g, e)
+	}
+	stage.Store(1)
+	g, e = s.fallbackAchievementStats(ctx, c, "123", g)
+	if e != nil || g.Status() != "Recomplete" || g.GameTotal != 2 || g.MyTotal != 1 || g.LastCompleted != "2025-01-01T00:00:00Z" {
+		t.Fatalf("Reopened: %+v %v", g, e)
+	}
+	stage.Store(2)
+	g, e = s.fallbackAchievementStats(ctx, c, "123", g)
+	if e != nil || !g.Complete() || g.LastCompleted != "2026-01-01T00:00:00Z" {
+		t.Fatalf("Recompleted: %+v %v", g, e)
+	}
+	stage.Store(3)
+	prior := g
+	g, e = s.fallbackAchievementStats(ctx, c, "123", g)
+	if e == nil || g.GameTotal != prior.GameTotal || g.MyTotal != prior.MyTotal {
+		t.Fatalf("Failure not preserved: %+v %v", g, e)
+	}
+}
+
+func TestUnavailablePersonalAchievements(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"gameName":"Unplayed Game","availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, e := s.fallbackAchievementStats(context.Background(), Config{}, "123", Game{})
+	if e == nil || !g.HasTotal() || g.GameTotal != 2 || g.HasUnlocked() || g.Complete() {
+		t.Fatalf("Unexpected partial stats: %+v, %v", g, e)
+	}
+	g.Tracked = true
+	var out strings.Builder
+	if e = exportCSV(&out, Database{Games: map[string]Game{"123": g}}, time.UTC); e != nil {
+		t.Fatal(e)
+	}
+	rows, e := parseCSV(strings.NewReader(out.String()))
+	if e != nil || len(rows) != 1 || rows[0].MyKnown || !rows[0].TotalKnown || rows[0].Total != 2 {
+		t.Fatalf("Partial count roundtrip: %v %v", rows, e)
+	}
+}
+
+func TestModernPrivateGroupsAndStrictCounts(t *testing.T) {
+	var stage atomic.Int32
+	fallbackCalls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetGameAchievements/v1/":
+			if !strings.Contains(r.URL.Query().Get("input_json"), `"appid":123`) {
+				t.Error("Missing service input")
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_name":"base-a","internal_key":1,"groupid":0},{"internal_name":"base-b","internal_key":2,"groupid":0},{"internal_name":"dlc-a","internal_key":3,"groupid":7}],"groups":[{"groupid":0,"localized_name":"Base Game","total_achievements":2},{"groupid":7,"localized_name":"DLC","dlcappid":456,"total_achievements":1}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			if stage.Load() == 2 {
+				fmt.Fprint(w, `{"response":{"schema_hash":99,"achievements":[]}}`)
+				return
+			}
+			if stage.Load() == 0 {
+				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1735689600},{"internal_key":2,"unlocked":true,"unlock_time":1735689600},{"internal_key":3,"unlocked":false}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true,"time_completed":1735689600},{"groupid":7,"is_achievable":false,"is_completed":false}]}}`)
+			} else {
+				fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1735689600},{"internal_key":2,"unlocked":true,"unlock_time":1735689600},{"internal_key":3,"unlocked":true,"unlock_time":1767225600}],"groups":[{"groupid":0,"is_achievable":true,"is_completed":true},{"groupid":7,"is_achievable":true,"is_completed":true}]}}`)
+			}
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"base-a"},{"name":"base-b"},{"name":"dlc-a"}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"gameName":"Example","availableGameStats":{"achievements":[{"name":"base-a"},{"name":"base-b"},{"name":"dlc-a"}]}}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			fallbackCalls.Add(1)
+			w.WriteHeader(403)
+			fmt.Fprint(w, "Private profile")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	c := Config{SteamID: "76561198000000000", APIKey: strings.Repeat("a", 32)}
+	old := Game{Name: "Example", Tracked: true, EverCompleted: true, LastCompleted: "2025-01-01"}
+	g, e := s.achievementStats(context.Background(), c, "123", old, nil)
+	official, _ := g.OfficialStatus()
+	if e != nil || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() || official == nil || !*official || len(g.Sets) != 2 || g.Sets[0].LastCompleted != "2025-01-01T00:00:00Z" || fallbackCalls.Load() != 0 {
+		t.Fatalf("Modern: %+v %v", g, e)
+	}
+	stage.Store(1)
+	g, e = s.achievementStats(context.Background(), c, "123", g, nil)
+	if e != nil || !g.Complete() || g.LastCompleted != "2026-01-01T00:00:00Z" {
+		t.Fatalf("Completion: %+v %v", g, e)
+	}
+	stats, unknown := annualStats(Database{Games: map[string]Game{"123": g}}, time.UTC)
+	if unknown != 0 || len(stats) != 2 || stats[0] != (YearStat{2026, 0, 1}) || stats[1] != (YearStat{2025, 1, 0}) {
+		t.Fatalf("Set years %+v %d", stats, unknown)
+	}
+	stage.Store(2)
+	prev := g
+	g, e = s.achievementStats(context.Background(), c, "123", prev, nil)
+	if !forbidden(e) || g.MyTotal != prev.MyTotal || fallbackCalls.Load() != 1 {
+		t.Fatalf("Fallback failure: %+v %v", g, e)
+	}
+}
+
+func TestNoAchievementsSkipsPersonalAndGlobal(t *testing.T) {
+	calls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if !strings.Contains(r.URL.Path, "GetSchemaForGame") {
+			t.Error("Unexpected request", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"game":{}}`)
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, e := s.fallbackAchievementStats(context.Background(), Config{}, "123", Game{})
+	if e != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
+		t.Fatalf("%+v %v", g, e)
+	}
+}
+
+func TestPrimaryProviderPerGame(t *testing.T) {
+	var userCalls, fallbackCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			AppID uint32 `json:"appid"`
+		}
+		_ = json.Unmarshal([]byte(r.URL.Query().Get("input_json")), &input)
+		switch r.URL.Path {
+		case "/IPlayerService/GetOwnedGames/v1/":
+			fmt.Fprint(w, `{"response":{"game_count":3,"games":[{"appid":101,"name":"First","has_community_visible_stats":true},{"appid":102,"name":"Second","has_community_visible_stats":true},{"appid":103,"name":"Third","has_community_visible_stats":true}]}}`)
+		case "/IPlayerService/GetGameAchievements/v1/":
+			if input.AppID == 101 {
+				w.WriteHeader(404)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			if input.AppID == 103 {
+				fmt.Fprint(w, `{"response":{"schema_hash":20}}`)
+				return
+			}
+			if userCalls.Add(1) == 1 {
+				fmt.Fprint(w, `{"response":{"schema_hash":21,"achievements":[]}}`)
+				return
+			}
+			fmt.Fprint(w, `{"response":{"schema_hash":20,"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1767225600}]}}`)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			fallbackCalls.Add(1)
+			w.WriteHeader(403)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC", APIKey: strings.Repeat("a", 32)}
+	a.runSync(*a.config, "")
+	first, second := a.db.Games["101"], a.db.Games["102"]
+	if first.Known || !strings.Contains(first.Error, "Modern:") || !strings.Contains(first.Error, "Fallback:") || !second.Known || second.MyTotal != 1 || second.GameTotal != 2 || userCalls.Load() != 2 || fallbackCalls.Load() != 1 || a.syncSnapshot().ZeroUnlocks != 1 {
+		t.Fatalf("Primary provider: %+v %+v, calls %d/%d", first, second, userCalls.Load(), fallbackCalls.Load())
+	}
+}
+
+func TestModernZeroUnlocksAndSafety(t *testing.T) {
+	tests := []struct {
+		name   string
+		player string
+		old    Game
+		hint   *AchievementProgress
+		ok     bool
+	}{
+		{name: "Omitted repeated field", player: `{"response":{"schema_hash":20,"schema_version":1}}`, ok: true},
+		{name: "Empty repeated field", player: `{"response":{"schema_hash":20,"achievements":[]}}`, ok: true},
+		{name: "Zero hint", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 0, Total: 2}, ok: true},
+		{name: "Positive hint protects unlocks", player: `{"response":{"schema_hash":20}}`, hint: &AchievementProgress{Unlocked: 1, Total: 2}},
+		{name: "Historical count protected", player: `{"response":{"schema_hash":20}}`, old: Game{Known: true, MyTotal: 1, GameTotal: 2, LastAchievement: "2025-01-01"}},
+		{name: "Empty object rejected", player: `{"response":{}}`},
+		{name: "Missing hash rejected", player: `{"response":{"schema_version":1}}`},
+		{name: "Mismatch rejected", player: `{"response":{"schema_hash":21}}`},
+		{name: "Completed group contradiction", player: `{"response":{"schema_hash":20,"groups":[{"groupid":0,"is_completed":true}]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fallbackCalls := atomic.Int32{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/IPlayerService/GetGameAchievements/v1/":
+					fmt.Fprint(w, `{"response":{"schema_hash":20,"schema_version":1,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2}]}}`)
+				case "/IPlayerService/GetUserAchievements/v1/":
+					fmt.Fprint(w, tt.player)
+				case "/ISteamUserStats/GetSchemaForGame/v2/":
+					fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`)
+				case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+					fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`)
+				case "/ISteamUserStats/GetPlayerAchievements/v1/":
+					fallbackCalls.Add(1)
+					w.WriteHeader(403)
+					fmt.Fprint(w, `{"playerstats":{"Error":"Profile is not public","success":false}}`)
+				default:
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			s := &SteamClient{base: server.URL, client: server.Client()}
+			g, err := s.achievementStats(context.Background(), Config{}, "123", tt.old, tt.hint)
+			if tt.ok {
+				if err != nil || !g.Known || g.MyTotal != 0 || g.GameTotal != 2 || g.Tracked || g.Complete() || fallbackCalls.Load() != 0 {
+					t.Fatalf("Expected confirmed 0/2 without fallback call: %+v, %v", g, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "Modern:") || !strings.Contains(err.Error(), "Fallback:") || !forbidden(err) || g.MyTotal != tt.old.MyTotal {
+				t.Fatalf("Expected both errors and preserved counts: %+v, %v", g, err)
+			}
+		})
+	}
+}
+
+func TestVerifiedEmptySchemaWithBatchHint(t *testing.T) {
+	calls := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/IPlayerService/GetGameAchievements/v1/" {
+			t.Errorf("Unnecessary request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"response":{"schema_hash":0,"achievements":[]}}`)
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, err := s.achievementStats(context.Background(), Config{}, "123", Game{}, &AchievementProgress{Total: 0})
+	if err != nil || !g.Known || g.GameTotal != 0 || g.Tracked || calls.Load() != 1 {
+		t.Fatalf("Expected confirmed empty schema: %+v, %v, calls=%d", g, err, calls.Load())
+	}
+}
+
+func TestSteamCompletionAnyRecognizedSet(t *testing.T) {
+	yes, no := true, false
+	tests := []struct {
+		label string
+		sets  []AchievementSet
+		want  *bool
+		count string
+	}{
+		{"Base complete, DLC incomplete", []AchievementSet{{Base: true, OfficialComplete: &yes}, {OfficialComplete: &no}}, &yes, "1/2 sets"},
+		{"DLC complete, base incomplete", []AchievementSet{{Base: true, OfficialComplete: &no}, {OfficialComplete: &yes}}, &yes, "1/2 sets"},
+		{"All incomplete", []AchievementSet{{OfficialComplete: &no}, {OfficialComplete: &no}}, &no, "0/2 sets"},
+		{"Single complete", []AchievementSet{{OfficialComplete: &yes}}, &yes, "1/1 set"},
+		{"Missing flag", []AchievementSet{{OfficialComplete: &no}, {}}, nil, "—/2 sets"},
+		{"Partial recognition", []AchievementSet{{OfficialComplete: &yes}, {}}, &yes, "1+/2 sets"},
+		{"No set data", nil, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.label, func(t *testing.T) {
+			got, count := steamCompletion(tt.sets)
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) || count != tt.count {
+				t.Fatalf("status=%v count=%q, want %v %q", got, count, tt.want, tt.count)
+			}
+		})
+	}
+}
+
+func TestAchievementProviderFallback(t *testing.T) {
+	var primaryCalls, fallbackCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetGameAchievements/v1/":
+			primaryCalls.Add(1)
+			w.WriteHeader(404)
+		case "/ISteamUserStats/GetSchemaForGame/v2/":
+			fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+		case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+			fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+		case "/ISteamUserStats/GetPlayerAchievements/v1/":
+			fallbackCalls.Add(1)
+			fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1767225600}]}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, client: server.Client()}
+	g, err := s.achievementStats(context.Background(), Config{SteamID: "76561198000000000", APIKey: testAPIKey}, "101", Game{}, nil)
+	if err != nil || !g.Complete() || !g.Tracked || !g.EverCompleted || g.LastCompleted != "2026-01-01T00:00:00Z" || primaryCalls.Load() != 1 || fallbackCalls.Load() != 1 {
+		t.Fatalf("Fallback provider failed: %+v, %v", g, err)
+	}
+}
