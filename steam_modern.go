@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
@@ -45,26 +43,6 @@ type modernPlayer struct {
 	} `json:"groups"`
 	Hash    *uint32 `json:"schema_hash"`
 	Version *int    `json:"schema_version"`
-}
-
-func (s *SteamClient) service(ctx context.Context, c Config, method string, args map[string]any, dst any) error {
-	payload, e := json.Marshal(args)
-	if e != nil {
-		return e
-	}
-	var raw struct {
-		Response json.RawMessage `json:"response"`
-	}
-	if e = s.get(ctx, "/IPlayerService/"+method+"/v1/", url.Values{"key": {c.APIKey}, "input_json": {string(payload)}}, &raw); e != nil {
-		return e
-	}
-	if len(raw.Response) == 0 || string(raw.Response) == "null" || string(raw.Response) == "{}" {
-		return fmt.Errorf("%s: Response unavailable", method)
-	}
-	if e = json.Unmarshal(raw.Response, dst); e != nil {
-		return fmt.Errorf("%s: Unsupported response format", method)
-	}
-	return nil
 }
 
 func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, error) {
@@ -272,29 +250,4 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		return g.Sets[i].ID < g.Sets[j].ID
 	})
 	return g, nil
-}
-
-func (s *SteamClient) achievementStats(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, error) {
-	g, modernErr := s.modernAchievementStats(ctx, c, id, old, progress)
-	if modernErr != nil {
-		detail := strings.ToLower(modernErr.Error())
-		if strings.Contains(detail, "schema") && strings.Contains(detail, "mismatch") && ctx.Err() == nil {
-			g, modernErr = s.modernAchievementStats(ctx, c, id, old, progress)
-		}
-	}
-	if modernErr == nil {
-		return g, nil
-	}
-	if g.HasTotal() && (!old.HasTotal() || g.GameTotal > old.GameTotal) {
-		old.GameTotal = g.GameTotal
-		old.TotalKnown = true
-	}
-	fallback, fallbackErr := s.fallbackAchievementStats(ctx, c, id, old)
-	if fallbackErr == nil {
-		if fallback.MyTotal == 0 && ((progress != nil && progress.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
-			return old, fmt.Errorf("Modern: %w; Fallback: Zero would contradict known unlocks", modernErr)
-		}
-		return fallback, nil
-	}
-	return fallback, fmt.Errorf("Modern: %w; Fallback: %w", modernErr, fallbackErr)
 }

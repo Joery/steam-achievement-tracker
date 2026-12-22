@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"time"
+)
+
+type playerAchievement struct {
+	Name     string `json:"apiname"`
+	Achieved int    `json:"achieved"`
+	Unlock   int64  `json:"unlocktime"`
+}
+
+type playerResponse struct {
+	Stats struct {
+		Name         string              `json:"gameName"`
+		Success      bool                `json:"success"`
+		Error        string              `json:"error"`
+		Achievements []playerAchievement `json:"achievements"`
+	} `json:"playerstats"`
+}
+
+type schemaResponse struct {
+	Game *struct {
+		Name  string `json:"gameName"`
+		Stats struct {
+			Achievements []struct {
+				Name string `json:"name"`
+			} `json:"achievements"`
+		} `json:"availableGameStats"`
+	} `json:"game"`
+}
+
+type globalResponse struct {
+	Percentages *struct {
+		Achievements []struct {
+			Name string `json:"name"`
+		} `json:"achievements"`
+	} `json:"achievementpercentages"`
+}
+
+func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id string, old Game) (Game, error) {
+	var global globalResponse
+	var schema schemaResponse
+	var player playerResponse
+	se := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{"key": {c.APIKey}, "appid": {id}, "l": {"english"}}, &schema)
+	if se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0 && old.GameTotal == 0 && !old.Tracked && !old.HasStats {
+		old.Known = true
+		old.GameTotal = 0
+		old.MyTotal = 0
+		old.LastAchievement = ""
+		old.Error = ""
+		old.Warning = ""
+		old.LastChecked = timestamp(time.Now())
+		old.LegacySteamComplete = nil
+		old.SetsStale = len(old.Sets) > 0
+		old.normalize()
+		return old, nil
+	}
+	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
+	all := map[string]bool{}
+	if ge == nil && global.Percentages != nil {
+		for _, a := range global.Percentages.Achievements {
+			if a.Name != "" {
+				all[a.Name] = true
+			}
+		}
+	} else if ge == nil {
+		ge = errors.New("Global achievement list missing")
+	}
+	if se == nil && schema.Game != nil {
+		if schema.Game.Name != "" && !old.NameOverride && placeholderName(old.Name, id) {
+			old.Name = schema.Game.Name
+		}
+		for _, a := range schema.Game.Stats.Achievements {
+			if a.Name != "" {
+				all[a.Name] = true
+			}
+		}
+	} else if se == nil {
+		se = errors.New("Game schema missing")
+	}
+	if len(all) == 0 && se == nil && old.GameTotal == 0 && !old.Tracked {
+		old.Known = true
+		old.GameTotal = 0
+		old.MyTotal = 0
+		old.LastAchievement = ""
+		old.Error = ""
+		old.Warning = ""
+		old.LastChecked = timestamp(time.Now())
+		old.LegacySteamComplete = nil
+		old.SetsStale = len(old.Sets) > 0
+		old.normalize()
+		return old, nil
+	}
+	pe := s.get(ctx, "/ISteamUserStats/GetPlayerAchievements/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "appid": {id}, "l": {"english"}}, &player)
+	if pe != nil || !player.Stats.Success {
+		if pe == nil {
+			pe = errors.New("GetPlayerAchievements: " + safeDetail(player.Stats.Error, c.APIKey) + " (Personal data unavailable)")
+		}
+		if len(all) > 0 && (!old.HasTotal() || len(all) > old.GameTotal) {
+			old.GameTotal = len(all)
+			old.TotalKnown = true
+		}
+		return old, pe
+	}
+	if player.Stats.Achievements == nil && len(all) > 0 {
+		if !old.HasTotal() {
+			old.GameTotal = len(all)
+			old.TotalKnown = true
+		}
+		return old, errors.New("GetPlayerAchievements: Missing achievement list")
+	}
+	if player.Stats.Name != "" && !old.NameOverride && placeholderName(old.Name, id) {
+		old.Name = player.Stats.Name
+	}
+	got := map[string]bool{}
+	var latest, earliest int64
+	for _, a := range player.Stats.Achievements {
+		if a.Name == "" {
+			continue
+		}
+		all[a.Name] = true
+		if a.Achieved == 1 {
+			if a.Unlock > 0 && (earliest == 0 || a.Unlock < earliest) {
+				earliest = a.Unlock
+			}
+			got[a.Name] = true
+			if a.Unlock > latest {
+				latest = a.Unlock
+			}
+		}
+	}
+	if ge != nil && se != nil {
+		return old, errors.New("Both achievement definition requests failed")
+	}
+	if (ge != nil || se != nil) && old.Known && len(all) < old.GameTotal {
+		return old, errors.New("Partial response would reduce total")
+	}
+	old.MyTotal = len(got)
+	old.GameTotal = len(all)
+	old.Known = true
+	old.LegacySteamComplete = nil
+	old.SetsStale = len(old.Sets) > 0
+	old.Error = ""
+	old.Warning = ""
+	old.LastChecked = timestamp(time.Now())
+	if ge != nil || se != nil {
+		old.Warning = "One achievement definition endpoint was unavailable"
+	}
+	old.LastAchievement = ""
+	if latest > 0 {
+		old.LastAchievement = timestamp(time.Unix(latest, 0))
+	}
+	if earliest > 0 {
+		old.FirstAchievement = earlierDate(old.FirstAchievement, timestamp(time.Unix(earliest, 0)))
+	}
+	if old.Complete() {
+		old.Tracked = true
+		old.EverCompleted = true
+		if old.LastAchievement != "" {
+			old.LastCompleted = old.LastAchievement
+		}
+	}
+	old.normalize()
+	return old, nil
+}

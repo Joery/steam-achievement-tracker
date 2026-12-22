@@ -1,0 +1,165 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	_ "image/png"
+	"io"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func (s *SteamClient) downloadSquare(ctx context.Context, address, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return errors.New("Invalid icon URL")
+	}
+	res, err := s.client.Do(req)
+	if err != nil {
+		return errors.New("Icon download failed")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("Icon HTTP %d", res.StatusCode)
+	}
+	const maxSize = 2 << 20
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxSize+1))
+	if err != nil || len(body) > maxSize {
+		return errors.New("Invalid icon size")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || cfg.Width != cfg.Height || cfg.Width < 8 || cfg.Width > 2048 {
+		return errors.New("Icon is not a square image")
+	}
+	img, _, err := image.Decode(bytes.NewReader(body))
+	if err != nil {
+		return errors.New("Icon cannot be decoded")
+	}
+	var result bytes.Buffer
+	if err := jpeg.Encode(&result, img, &jpeg.Options{Quality: 90}); err != nil {
+		return errors.New("Icon cannot be encoded")
+	}
+	return atomicWrite(path, result.Bytes())
+}
+
+func (s *SteamClient) storeIconHash(ctx context.Context, id string) (string, error) {
+	n, err := strconv.ParseUint(id, 10, 32)
+	if err != nil || !validAppID(id) {
+		return "", errors.New("Invalid App ID")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"ids":          []map[string]uint64{{"appid": n}},
+		"context":      map[string]any{"language": "english", "country_code": "US", "steam_realm": 1},
+		"data_request": map[string]bool{"include_assets": true},
+	})
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Response struct {
+			Items []struct {
+				AppID  uint32 `json:"appid"`
+				Assets struct {
+					CommunityIcon string `json:"community_icon"`
+				} `json:"assets"`
+			} `json:"store_items"`
+		} `json:"response"`
+	}
+	if err := s.get(ctx, "/IStoreBrowseService/GetItems/v1/", url.Values{"input_json": {string(payload)}}, &result); err != nil {
+		return "", err
+	}
+	for _, item := range result.Response.Items {
+		if uint64(item.AppID) != n {
+			continue
+		}
+		hash := strings.TrimSuffix(item.Assets.CommunityIcon, ".jpg")
+		if validHex(hash, 40) {
+			return strings.ToLower(hash), nil
+		}
+	}
+	return "", errors.New("Steam did not provide a community icon hash")
+}
+
+func communityIconURLs(id, hash string) []string {
+	if !validAppID(id) || !validHex(hash, 40) {
+		return nil
+	}
+	path := "/community_assets/images/apps/" + id + "/" + hash + ".jpg"
+	legacy := "/steamcommunity/public/images/apps/" + id + "/" + hash + ".jpg"
+	return []string{
+		"https://shared.fastly.steamstatic.com" + path,
+		"https://shared.akamai.steamstatic.com" + path,
+		"https://shared.cloudflare.steamstatic.com" + path,
+		"https://cdn.cloudflare.steamstatic.com" + legacy,
+		"https://cdn.akamai.steamstatic.com" + legacy,
+		"https://media.steampowered.com" + legacy,
+	}
+}
+
+func (s *SteamClient) fetchIcon(ctx context.Context, dir, id, hash string, preferMetadata bool) (string, error) {
+	if !validAppID(id) {
+		return "", errors.New("Invalid App ID")
+	}
+	path := filepath.Join(dir, "icons", id+".jpg")
+	var last error
+	tried := map[string]bool{}
+	try := func(value string) bool {
+		for _, address := range communityIconURLs(id, value) {
+			if ctx.Err() != nil {
+				return false
+			}
+			if tried[address] {
+				continue
+			}
+			tried[address] = true
+			if err := s.downloadSquare(ctx, address, path); err == nil {
+				return true
+			} else {
+				last = err
+			}
+		}
+		return false
+	}
+	if urls := communityIconURLs(id, hash); !preferMetadata && len(urls) > 0 {
+		tried[urls[0]] = true
+		if err := s.downloadSquare(ctx, urls[0], path); err == nil {
+			return hash, nil
+		} else {
+			last = err
+		}
+	}
+	resolved, err := s.storeIconHash(ctx, id)
+	if err == nil && try(resolved) {
+		return resolved, nil
+	}
+	if try(hash) {
+		return hash, nil
+	}
+	if last != nil {
+		return "", fmt.Errorf("Community icon unavailable: %w", last)
+	}
+	if err != nil {
+		return "", fmt.Errorf("Community icon unavailable: %w", err)
+	}
+	return "", errors.New("Community icon unavailable")
+}
+
+func avatarURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "steamcdn-a.akamaihd.net" || host == "avatars.steamstatic.com" || strings.HasSuffix(host, ".steamstatic.com")
+}
