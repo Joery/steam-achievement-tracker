@@ -51,12 +51,10 @@
                         location.reload();
                         return;
                     }
-                }
-                else {
+                } else {
                     wasRunning = status.running;
                 }
-            }
-            catch (_) { }
+            } catch (_) {}
             setTimeout(poll, 3000);
         }
         poll();

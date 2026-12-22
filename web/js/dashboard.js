@@ -68,13 +68,26 @@
                 sortKey = key;
                 direction = ['my', 'total', 'percent', 'date'].includes(key) ? -1 : 1;
             }
-            rows.sort((a, b) => direction * (['id', 'my', 'total', 'percent'].includes(key) ? Number(a.dataset[key]) - Number(b.dataset[key]) : a.dataset[key].localeCompare(b.dataset[key], undefined, { numeric: true, sensitivity: 'base' })));
+            rows.sort((a, b) => direction * (
+                ['id', 'my', 'total', 'percent'].includes(key)
+                    ? Number(a.dataset[key]) - Number(b.dataset[key])
+                    : a.dataset[key].localeCompare(b.dataset[key], undefined, { numeric: true, sensitivity: 'base' })
+            ));
             rows.forEach(row => tbody.append(row));
-            document.querySelectorAll('[data-sort]').forEach(b => { b.querySelector('span').textContent = b === button ? (direction === 1 ? '↑' : '↓') : '↕'; b.closest('th').setAttribute('aria-sort', b === button ? (direction === 1 ? 'ascending' : 'descending') : 'none'); });
+            document.querySelectorAll('[data-sort]').forEach(b => {
+                b.querySelector('span').textContent = b === button ? (direction === 1 ? '↑' : '↓') : '↕';
+                b.closest('th').setAttribute('aria-sort', b === button ? (direction === 1 ? 'ascending' : 'descending') : 'none');
+            });
         }));
         updateView();
         apply();
     }
     const suggestions = document.getElementById('suggestion-search');
-    suggestions?.addEventListener('input', () => { const q = suggestions.value.toLowerCase().trim(); document.querySelectorAll('[data-suggestion]').forEach(row => { row.hidden = !row.dataset.suggestion.toLowerCase().includes(q); }); document.querySelectorAll('.suggestion-group').forEach(group => group.hidden = !group.querySelector('.suggestion-row:not([hidden])')); });
+    suggestions?.addEventListener('input', () => {
+        const q = suggestions.value.toLowerCase().trim();
+        document.querySelectorAll('[data-suggestion]').forEach(row => {
+            row.hidden = !row.dataset.suggestion.toLowerCase().includes(q);
+        });
+        document.querySelectorAll('.suggestion-group').forEach(group => group.hidden = !group.querySelector('.suggestion-row:not([hidden])'));
+    });
 })();

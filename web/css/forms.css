@@ -6,7 +6,7 @@
 }
 
 .auth-card {
-    width: min(100%,510px);
+    width: min(100%, 510px);
     background: var(--sat-panel);
     border: 1px solid var(--sat-border);
     border-radius: 14px;

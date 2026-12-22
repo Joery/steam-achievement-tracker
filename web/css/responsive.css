@@ -1,4 +1,4 @@
-@media (max-width:850px) {
+@media (max-width: 850px) {
     .topbar-inner {
         padding: 12px 16px;
         flex-wrap: wrap;
@@ -14,7 +14,7 @@
     }
 
     .kpis {
-        grid-template-columns: repeat(2,1fr);
+        grid-template-columns: repeat(2, 1fr);
     }
 
     .kpi {
@@ -42,7 +42,7 @@
     }
 }
 
-@media (prefers-reduced-motion:reduce) {
+@media (prefers-reduced-motion: reduce) {
     * {
         animation: none !important;
     }

@@ -30,7 +30,8 @@
                     await navigator.clipboard.writeText(domain.value);
                 } else {
                     domain.select();
-                    if (!document.execCommand('copy')) throw Error('Copy failed');
+                    if (!document.execCommand('copy'))
+                        throw Error('Copy failed');
                 }
                 info.textContent = 'Domain copied.';
             } catch (_) {

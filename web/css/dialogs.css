@@ -1,10 +1,11 @@
-.drawer, .modal-panel {
+.drawer,
+.modal-panel {
     color: var(--sat-strong);
     background: var(--sat-panel);
     border: 1px solid var(--sat-border);
     border-radius: 10px;
     padding: 24px;
-    width: min(560px,calc(100% - 24px));
+    width: min(560px, calc(100% - 24px));
     max-height: calc(100% - 28px);
     overflow: auto;
 }
@@ -15,14 +16,15 @@
     height: 100%;
     border-radius: 0;
     max-width: 100%;
-    width: min(440px,100%);
+    width: min(440px, 100%);
     border-right: 0;
     border-top: 0;
     border-bottom: 0;
 }
 
-.drawer::backdrop, .modal-panel::backdrop {
-    background: rgba(0,0,0,.62);
+.drawer::backdrop,
+.modal-panel::backdrop {
+    background: rgba(0, 0, 0, .62);
 }
 
 .dialog-head {
@@ -51,7 +53,8 @@
     margin-bottom: 12px;
 }
 
-.year-row, .suggestion-row {
+.year-row,
+.suggestion-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -89,7 +92,8 @@
     border-bottom: 1px solid var(--sat-border);
 }
 
-.annual-table th, .annual-table td {
+.annual-table th,
+.annual-table td {
     text-align: right;
     padding: 9px 0;
 }
@@ -118,7 +122,8 @@
     font-size: 11px;
 }
 
-.annual-table tbody tr.empty-year th, .annual-table tbody tr.empty-year td {
+.annual-table tbody tr.empty-year th,
+.annual-table tbody tr.empty-year td {
     padding: 3px 0;
     font-weight: 400;
 }

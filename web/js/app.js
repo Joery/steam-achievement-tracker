@@ -4,8 +4,7 @@
     let preference = null;
     try {
         preference = localStorage.getItem('sat-theme');
-    }
-    catch (_) { }
+    } catch (_) {}
     root.dataset.bsTheme = preference || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
     const themeToggle = document.getElementById('theme-toggle');
     function updateThemeLabel() {
@@ -20,8 +19,7 @@
         root.dataset.bsTheme = root.dataset.bsTheme === 'dark' ? 'light' : 'dark';
         try {
             localStorage.setItem('sat-theme', root.dataset.bsTheme);
-        }
-        catch (_) { }
+        } catch (_) {}
         updateThemeLabel();
     });
 })();
