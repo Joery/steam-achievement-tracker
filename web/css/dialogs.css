@@ -60,8 +60,15 @@
     justify-content: space-between;
     gap: 12px;
     padding: 11px 0;
-    border-bottom: 1px solid var(--sat-border);
     font-size: 13px;
+}
+
+.year-row {
+    border-bottom: 1px solid var(--sat-border);
+}
+
+.suggestion-row:not([hidden]) ~ .suggestion-row {
+    border-top: 1px solid var(--sat-border);
 }
 
 .suggestion-row small {
@@ -111,10 +118,17 @@
     border-bottom: 1px solid var(--sat-border);
 }
 
+.suggestion-group:not([hidden]) ~ .suggestion-group {
+    margin-top: 12px;
+}
+
 .suggestion-group h3 {
-    font-size: 13px;
-    color: var(--sat-muted);
-    margin: 12px 0 2px;
+    border-top: 1px solid var(--sat-border);
+    padding-top: 14px;
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--sat-strong);
 }
 
 .annual-table tbody tr.empty-year {
