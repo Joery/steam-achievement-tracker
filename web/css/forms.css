@@ -1,0 +1,62 @@
+.auth-body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    padding: 25px;
+}
+
+.auth-card {
+    width: min(100%,510px);
+    background: var(--sat-panel);
+    border: 1px solid var(--sat-border);
+    border-radius: 14px;
+    padding: 32px;
+}
+
+.auth-card .brand {
+    margin-bottom: 32px;
+}
+
+.auth-card h1 {
+    font-size: 27px;
+}
+
+.auth-card .form-label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.form-text {
+    font-size: 11px;
+    color: var(--sat-muted);
+}
+
+.diag-result {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--sat-border);
+    overflow-wrap: anywhere;
+}
+
+.diag-ok {
+    color: var(--sat-green);
+}
+
+.diag-warning {
+    color: var(--sat-amber);
+}
+
+.schedule-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    padding-top: 8px;
+    font-size: 11px;
+    color: var(--sat-muted);
+}
+
+.schedule-row strong {
+    color: var(--sat-strong);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}

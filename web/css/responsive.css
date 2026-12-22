@@ -1,0 +1,49 @@
+@media (max-width:850px) {
+    .topbar-inner {
+        padding: 12px 16px;
+        flex-wrap: wrap;
+    }
+
+    .sat-main {
+        padding: 20px 12px;
+    }
+
+    .intro {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .kpis {
+        grid-template-columns: repeat(2,1fr);
+    }
+
+    .kpi {
+        padding: 12px;
+    }
+
+    .kpi strong {
+        font-size: 26px;
+    }
+
+    .account {
+        display: none;
+    }
+
+    .sync-strip {
+        flex-wrap: wrap;
+    }
+
+    .search {
+        max-width: none;
+    }
+
+    .auth-card {
+        padding: 22px;
+    }
+}
+
+@media (prefers-reduced-motion:reduce) {
+    * {
+        animation: none !important;
+    }
+}

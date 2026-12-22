@@ -1,0 +1,366 @@
+.topbar {
+    background: var(--sat-panel);
+    border-bottom: 1px solid var(--sat-border);
+}
+
+.topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    max-width: 1800px;
+    padding: 15px 28px;
+    margin: auto;
+}
+
+.header-actions, .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.toolbar {
+    width: 100%;
+    justify-content: flex-end;
+}
+
+.account {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: .85rem;
+    margin-right: 8px;
+    text-decoration: none;
+}
+
+.sat-main {
+    max-width: 1800px;
+    margin: auto;
+    padding: 28px;
+}
+
+.intro {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    gap: 15px;
+    margin-bottom: 16px;
+}
+
+.kpis {
+    display: grid;
+    grid-template-columns: repeat(4,1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.kpi {
+    text-align: left;
+    border: 1px solid var(--sat-border);
+    background: var(--sat-panel);
+    color: var(--sat-strong);
+    padding: 16px 18px;
+    border-radius: 9px;
+    min-width: 0;
+}
+
+.kpi:hover {
+    background: var(--sat-hover);
+}
+
+.kpi span, .kpi small {
+    display: block;
+    color: var(--sat-muted);
+}
+
+.kpi span {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.kpi strong {
+    display: block;
+    font-size: 30px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.8px;
+    line-height: 1.4;
+}
+
+.kpi small {
+    font-size: 11px;
+}
+
+.kpi-complete strong {
+    color: var(--sat-green);
+}
+
+.kpi-recomplete strong {
+    color: var(--sat-amber);
+}
+
+.library-panel {
+    border: 1px solid var(--sat-border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--sat-panel);
+}
+
+.library-tools {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 13px 15px;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.filters {
+    display: flex;
+    gap: 3px;
+    flex-wrap: wrap;
+}
+
+.filter {
+    color: var(--sat-muted);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.filter.active {
+    color: var(--sat-strong);
+    background: var(--sat-hover);
+    font-weight: 650;
+}
+
+.filter:hover {
+    background: var(--sat-hover);
+}
+
+.search {
+    max-width: 270px;
+    font-size: 13px;
+}
+
+.sat-table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--sat-strong);
+    --bs-table-border-color: var(--sat-border);
+    font-size: 13px;
+    min-width: 1060px;
+}
+
+.sat-table thead th {
+    padding: 10px 12px;
+    color: var(--sat-muted);
+    background: var(--sat-hover);
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+    letter-spacing: .1px;
+}
+
+.sat-table thead button {
+    color: inherit;
+    background: transparent;
+    padding: 0;
+    border: 0;
+    font: inherit;
+}
+
+.sat-table thead button span {
+    font-size: 11px;
+    opacity: .65;
+}
+
+.sat-table tbody td {
+    padding: 10px 12px;
+}
+
+.sat-table tbody tr:hover {
+    background: var(--sat-hover);
+}
+
+.sat-table td:first-child, .sat-table th:first-child {
+    padding-left: 16px;
+    min-width: 240px;
+}
+
+.sat-table td:last-child, .sat-table th:last-child {
+    padding-right: 16px;
+}
+
+.game-cell {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+.game-icon {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+    border-radius: 5px;
+    flex: 0 0 32px;
+}
+
+.placeholder-icon {
+    display: grid;
+    place-items: center;
+    background: var(--sat-hover);
+    color: var(--sat-muted);
+    border: 1px solid var(--sat-border);
+    font-size: 14px;
+}
+
+.game-name {
+    color: var(--sat-strong);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.game-name:hover {
+    text-decoration: underline;
+}
+
+.game-note {
+    display: block;
+    font-size: 10px;
+    margin-top: 3px;
+}
+
+.progress-cell {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 108px;
+    white-space: nowrap;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.game-progress {
+    height: 6px;
+    width: 62px;
+    accent-color: var(--sat-accent);
+}
+
+.game-progress.success {
+    accent-color: var(--sat-green);
+}
+
+.game-progress.warning {
+    accent-color: var(--sat-amber);
+}
+
+.status-pill {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.status-pill.success {
+    background: var(--sat-green-bg);
+    color: var(--sat-green);
+}
+
+.status-pill.warning {
+    background: var(--sat-amber-bg);
+    color: var(--sat-amber);
+}
+
+.status-pill.primary {
+    background: var(--sat-blue-bg);
+    color: var(--sat-blue);
+}
+
+.status-pill.secondary {
+    background: var(--sat-hover);
+    color: var(--sat-muted);
+}
+
+.steam-status, .date-cell {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.library-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    color: var(--sat-muted);
+    font-size: 12px;
+}
+
+.library-footer div {
+    display: flex;
+    gap: 7px;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 55px 20px;
+    color: var(--sat-muted);
+}
+
+.empty-state strong {
+    color: var(--sat-strong);
+}
+
+.empty-state p {
+    margin: 8px 0 0;
+}
+
+.sets {
+    font-size: 11px;
+    color: var(--sat-muted);
+    margin-top: 4px;
+}
+
+.sets summary {
+    cursor: pointer;
+}
+
+.row-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.steam-complete {
+    color: var(--sat-green);
+    font-weight: 600;
+}
+
+.steam-incomplete {
+    color: var(--sat-red);
+    font-weight: 600;
+}
+
+.steam-unknown {
+    color: var(--sat-muted);
+}
+
+.steam-set-count {
+    display: block;
+    font-size: 11px;
+    color: var(--sat-muted);
+    margin-top: 2px;
+}
+
+.account-avatar {
+    width: 28px;
+    height: 28px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 1px solid var(--sat-border);
+}

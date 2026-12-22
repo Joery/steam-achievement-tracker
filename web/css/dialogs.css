@@ -1,0 +1,124 @@
+.drawer, .modal-panel {
+    color: var(--sat-strong);
+    background: var(--sat-panel);
+    border: 1px solid var(--sat-border);
+    border-radius: 10px;
+    padding: 24px;
+    width: min(560px,calc(100% - 24px));
+    max-height: calc(100% - 28px);
+    overflow: auto;
+}
+
+.drawer {
+    margin: 0 0 0 auto;
+    max-height: 100%;
+    height: 100%;
+    border-radius: 0;
+    max-width: 100%;
+    width: min(440px,100%);
+    border-right: 0;
+    border-top: 0;
+    border-bottom: 0;
+}
+
+.drawer::backdrop, .modal-panel::backdrop {
+    background: rgba(0,0,0,.62);
+}
+
+.dialog-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.dialog-head h2 {
+    font-size: 23px;
+    margin: 0;
+    font-weight: 650;
+}
+
+.drawer-section {
+    border-top: 1px solid var(--sat-border);
+    padding-top: 18px;
+    margin-top: 20px;
+}
+
+.drawer-section h3 {
+    font-size: 15px;
+    font-weight: 650;
+    margin-bottom: 12px;
+}
+
+.year-row, .suggestion-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--sat-border);
+    font-size: 13px;
+}
+
+.suggestion-row small {
+    display: block;
+    color: var(--sat-muted);
+    font-size: 11px;
+    margin-top: 4px;
+}
+
+.suggestions {
+    max-height: 340px;
+    overflow: auto;
+    padding-right: 6px;
+}
+
+.annual-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.annual-table thead th {
+    color: var(--sat-muted);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 0 8px;
+    border-bottom: 1px solid var(--sat-border);
+}
+
+.annual-table th, .annual-table td {
+    text-align: right;
+    padding: 9px 0;
+}
+
+.annual-table th:first-child {
+    text-align: left;
+}
+
+.annual-table tfoot {
+    border-top: 1px solid var(--sat-border);
+    font-weight: 700;
+}
+
+.annual-table tbody tr:not(.empty-year) {
+    border-bottom: 1px solid var(--sat-border);
+}
+
+.suggestion-group h3 {
+    font-size: 13px;
+    color: var(--sat-muted);
+    margin: 12px 0 2px;
+}
+
+.annual-table tbody tr.empty-year {
+    color: var(--sat-muted);
+    font-size: 11px;
+}
+
+.annual-table tbody tr.empty-year th, .annual-table tbody tr.empty-year td {
+    padding: 3px 0;
+    font-weight: 400;
+}

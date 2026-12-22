@@ -1,0 +1,72 @@
+.sync-strip {
+    background: var(--sat-panel);
+    border: 1px solid var(--sat-border);
+    border-radius: 8px;
+    padding: 12px 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.sync-indicator {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    background: var(--sat-green);
+    border-radius: 50%;
+    margin-right: 8px;
+}
+
+.sync-strip[data-running="true"] .sync-indicator {
+    background: var(--sat-accent);
+    animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+    50% {
+        opacity: .3;
+    }
+}
+
+.sync-strip strong {
+    font-size: 12px;
+}
+
+.sync-strip small {
+    display: block;
+    color: var(--sat-muted);
+    font-size: 11px;
+    margin: 2px 0 0 15px;
+}
+
+.sync-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.sync-strip[data-running="false"] .sync-progress {
+    display: none;
+}
+
+.sync-progress progress {
+    width: 125px;
+    height: 7px;
+}
+
+.sync-strip[data-warning="true"] .sync-indicator {
+    background: var(--sat-amber);
+}
+
+.sync-details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    color: var(--sat-muted);
+    font-size: 11px;
+    margin: 4px 0 0 15px;
+}
