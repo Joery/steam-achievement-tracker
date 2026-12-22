@@ -352,6 +352,10 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "</html>") {
 			t.Fatal("Incomplete page", path, w.Code)
 		}
+		head, _, ok := strings.Cut(w.Body.String(), "</head>")
+		if !ok || strings.Count(head, `<meta name="format-detection" content="telephone=no">`) != 1 {
+			t.Errorf("Expected telephone detection meta tag in the head of %s", path)
+		}
 		return w.Body.String()
 	}
 	setup := get("/setup", false)
