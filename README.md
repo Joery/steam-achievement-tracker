@@ -1,4 +1,4 @@
-# steam-achievement-tracker
+# Steam Achievement Tracker
 Self-hosted Steam Achievement Tracker (SAT) written in Go and deployable with Docker.
 
 ## Features
