@@ -123,7 +123,22 @@ func TestRenameAndAssetRoutes(t *testing.T) {
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
 	a.db.Games["5324440"] = Game{Name: "App 5324440", Tracked: true}
 	h := a.router()
-	for _, path := range []string{"/css/bootstrap.min.css", "/css/style.css", "/css/dashboard.css", "/css/sync.css", "/css/dialogs.css", "/css/forms.css", "/css/responsive.css", "/js/app.js", "/js/forms.js", "/js/dialogs.js", "/js/dashboard.js", "/js/sync.js", "/timezones.json"} {
+	assetPaths := []string{
+		"/css/bootstrap.min.css",
+		"/css/style.css",
+		"/css/dashboard.css",
+		"/css/sync.css",
+		"/css/dialogs.css",
+		"/css/forms.css",
+		"/css/responsive.css",
+		"/js/app.js",
+		"/js/forms.js",
+		"/js/dialogs.js",
+		"/js/dashboard.js",
+		"/js/sync.js",
+		"/timezones.json",
+	}
+	for _, path := range assetPaths {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || w.Body.Len() == 0 || w.Header().Get("Cache-Control") != "no-cache" {
@@ -250,7 +265,7 @@ func TestDashboardFilterCounts(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "</html>") {
 		t.Fatalf("Invalid dashboard response: %d", w.Code)
 	}
-	for _, want := range []string{
+	expectedCounts := []string{
 		`<span>Tracked games</span>`,
 		`<strong>5</strong>`,
 		`data-filter="all">All (<span class="filter-count">5</span>)</button>`,
@@ -259,7 +274,8 @@ func TestDashboardFilterCounts(t *testing.T) {
 		`data-filter="In progress">In progress (<span class="filter-count">1</span>)</button>`,
 		`data-filter="Unknown">Unknown (<span class="filter-count">1</span>)</button>`,
 		`data-filter="Hidden">Hidden (<span class="filter-count">1</span>)</button>`,
-	}{
+	}
+	for _, want := range expectedCounts {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("Missing filter count %s", want)
 		}
@@ -295,11 +311,19 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code)
 	}
-	for _, want := range []string{
-		`class="steam-complete">Completed`, `1/2 sets`, `class="steam-incomplete">Incomplete`,
-		`Base game: 1/1 · 01/01/2025`, `class="empty-year"`, `>2024</th>`,
-		`id="next-sync">Next scheduled sync:`, `class="account-avatar"`, `title="Refresh"`, `</html>`,
-	} {
+	expectedContent := []string{
+		`class="steam-complete">Completed`,
+		`1/2 sets`,
+		`class="steam-incomplete">Incomplete`,
+		`Base game: 1/1 · 01/01/2025`,
+		`class="empty-year"`,
+		`>2024</th>`,
+		`id="next-sync">Next scheduled sync:`,
+		`class="account-avatar"`,
+		`title="Refresh"`,
+		`</html>`,
+	}
+	for _, want := range expectedContent {
 		if !strings.Contains(body, want) {
 			t.Errorf("Missing %q", want)
 		}
@@ -331,7 +355,13 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 		return w.Body.String()
 	}
 	setup := get("/setup", false)
-	for _, want := range []string{`<h1>Set up</h1>`, `Open Steam API`, "Don't use your Steam password.", `id="timezones"`} {
+	setupContent := []string{
+		`<h1>Set up</h1>`,
+		`Open Steam API`,
+		"Don't use your Steam password.",
+		`id="timezones"`,
+	}
+	for _, want := range setupContent {
 		if !strings.Contains(setup, want) {
 			t.Errorf("Missing setup text: %q", want)
 		}
@@ -343,7 +373,14 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 		t.Fatal("Unnecessary time zone datalist on login page")
 	}
 	settings := get("/settings", true)
-	for _, want := range []string{`aria-label="Back to dashboard"`, "/img/bootstrap-icons.svg#arrow-left", `<h1 class="mb-0">Settings</h1>`, `id="test-connection-label">Test</span>`, `id="timezones"`} {
+	settingsContent := []string{
+		`aria-label="Back to dashboard"`,
+		"/img/bootstrap-icons.svg#arrow-left",
+		`<h1 class="mb-0">Settings</h1>`,
+		`id="test-connection-label">Test</span>`,
+		`id="timezones"`,
+	}
+	for _, want := range settingsContent {
 		if !strings.Contains(settings, want) {
 			t.Errorf("Missing settings content: %q", want)
 		}

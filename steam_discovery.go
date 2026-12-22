@@ -89,7 +89,7 @@ func (s *SteamClient) recentlyPlayed(ctx context.Context, c Config) ([]OwnedGame
 			Games []OwnedGame `json:"games"`
 		} `json:"response"`
 	}
-	if err := s.get(ctx, "/IPlayerService/GetRecentlyPlayedGames/v1/", url.Values {
+	if err := s.get(ctx, "/IPlayerService/GetRecentlyPlayedGames/v1/", url.Values{
 		"key": {c.APIKey}, "steamid": {c.SteamID}, "count": {"0"},
 	}, &reply); err != nil {
 		return nil, err
@@ -103,7 +103,7 @@ func placeholderName(name, id string) bool {
 
 func (s *SteamClient) gameName(ctx context.Context, c Config, id string) (string, error) {
 	var reply schemaResponse
-	err := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values {
+	err := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{
 		"key": {c.APIKey}, "appid": {id}, "l": {"english"},
 	}, &reply)
 	if err == nil && reply.Game != nil && !placeholderName(reply.Game.Name, id) {

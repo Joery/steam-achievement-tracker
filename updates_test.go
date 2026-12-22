@@ -205,7 +205,13 @@ func TestReleaseLinksAndFooter(t *testing.T) {
 	a.update = UpdateInfo{Latest: version, Checked: "2026-01-01T00:00:00Z"}
 	check := func(body string) {
 		t.Helper()
-		for _, want := range []string{`class="update-current">Up to date`, `/img/favicon.svg`, "Not affiliated with Valve or Steam.", "</html>"} {
+		footerContent := []string{
+			`class="update-current">Up to date`,
+			`/img/favicon.svg`,
+			"Not affiliated with Valve or Steam.",
+			"</html>",
+		}
+		for _, want := range footerContent {
 			if !strings.Contains(body, want) {
 				t.Errorf("Missing %q", want)
 			}

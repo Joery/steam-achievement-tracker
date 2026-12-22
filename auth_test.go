@@ -77,11 +77,21 @@ func TestProtectedRoutes(t *testing.T) {
 		h.ServeHTTP(w, req)
 		return w
 	}
-	for _, path := range []string{
-		"/config.json", "/config.json.bak", "/games.json", "/games.json.bak", "/secret.key",
-		"/data/config.json", "/data/games.json", "/data/secret.key",
-		"/web/dashboard.html", "/shared.html", "/svg/favicon.svg", "/data/timezones.json",
-	} {
+	privatePaths := []string{
+		"/config.json",
+		"/config.json.bak",
+		"/games.json",
+		"/games.json.bak",
+		"/secret.key",
+		"/data/config.json",
+		"/data/games.json",
+		"/data/secret.key",
+		"/web/dashboard.html",
+		"/shared.html",
+		"/svg/favicon.svg",
+		"/data/timezones.json",
+	}
+	for _, path := range privatePaths {
 		for _, session := range []string{"", "test"} {
 			w := get(path, session)
 			if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), privateData) {
@@ -110,7 +120,17 @@ func TestProtectedRoutes(t *testing.T) {
 	if w := get("/icons/not-a-game.jpg", "test"); w.Code != http.StatusNotFound {
 		t.Fatal("Invalid icon path accepted", w.Code)
 	}
-	for _, path := range []string{"/settings", "/logout", "/sync", "/track", "/diagnostics", "/hide", "/rename", "/import"} {
+	postPaths := []string{
+		"/settings",
+		"/logout",
+		"/sync",
+		"/track",
+		"/diagnostics",
+		"/hide",
+		"/rename",
+		"/import",
+	}
+	for _, path := range postPaths {
 		req := httptest.NewRequest("POST", path, strings.NewReader("csrf=invalid"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
@@ -212,7 +232,7 @@ func TestSetupValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := a.router()
-	for _, tt := range []struct {
+	tests := []struct {
 		name, field, value, message string
 		code                        int
 	}{
@@ -221,7 +241,8 @@ func TestSetupValidation(t *testing.T) {
 		{"Short password", "password", "short", "Use a password of at least 12 characters.", http.StatusBadRequest},
 		{"Mismatched passwords", "confirm", "Different password", "Passwords do not match.", http.StatusBadRequest},
 		{"Invalid time zone", "timezone", "Invalid/Zone", "Use a valid time zone", http.StatusBadRequest},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			page := httptest.NewRecorder()
 			h.ServeHTTP(page, httptest.NewRequest("GET", "/setup", nil))

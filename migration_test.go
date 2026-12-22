@@ -225,10 +225,11 @@ func TestMigrationRejectsUnsupportedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{
+	invalidDatabases := []string{
 		`{"schema_version":999,"games":{}}`,
 		`{"schema_version":1,"games":`,
-	} {
+	}
+	for _, raw := range invalidDatabases {
 		dbPath := filepath.Join(dir, "games.json")
 		if err := os.WriteFile(dbPath, []byte(raw), 0600); err != nil {
 			t.Fatal(err)
@@ -251,14 +252,15 @@ func TestMigrationRejectsUnsupportedDatabase(t *testing.T) {
 }
 
 func TestMigrationRejectsInvalidLegacyConfig(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		name, key string
 		version   int
 	}{
 		{"Unsupported schema", testAPIKey, 999},
 		{"Invalid plaintext key", "invalid", 1},
 		{"Missing plaintext key", "", 1},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			c := Config{Version: tt.version, SteamID: "76561198000000000", TimeZone: "UTC", PasswordSalt: strings.Repeat("a", 64), PasswordHash: strings.Repeat("b", 64)}

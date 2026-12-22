@@ -105,7 +105,11 @@ func TestCSVFilenameAndHeaders(t *testing.T) {
 	if !strings.HasPrefix(out.String(), "\ufeffGame,App ID,My total,Game total,Last achievement\r\n") {
 		t.Fatal(out.String())
 	}
-	for _, input := range []string{"Game,App ID,My total,Game total,Last achievement\nA,123,1,1,2026-01-01\nA,123,1,1,2026-01-01\n", "Game,App ID,My total\nA,0123,1\n"} {
+	invalidInputs := []string{
+		"Game,App ID,My total,Game total,Last achievement\nA,123,1,1,2026-01-01\nA,123,1,1,2026-01-01\n",
+		"Game,App ID,My total\nA,0123,1\n",
+	}
+	for _, input := range invalidInputs {
 		if _, err := parseCSV(strings.NewReader(input)); err == nil {
 			t.Fatal("Invalid App ID accepted")
 		}
@@ -137,7 +141,7 @@ func TestHTTPExport(t *testing.T) {
 
 func TestCSVValidationAndFormulaProtection(t *testing.T) {
 	header := "Game,App ID,My total,Game total,Last achievement\n"
-	for _, tt := range []struct {
+	tests := []struct {
 		name, input string
 	}{
 		{"Empty CSV", ""},
@@ -148,7 +152,8 @@ func TestCSVValidationAndFormulaProtection(t *testing.T) {
 		{"Excessive total", header + "Game,101,1,10000001,2026-01-01\n"},
 		{"Invalid date", header + "Game,101,1,1,01/01/2026\n"},
 		{"Malformed CSV", header + "\"Game,101,1,1,2026-01-01\n"},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, err := parseCSV(strings.NewReader(tt.input)); err == nil {
 				t.Fatal("Invalid CSV accepted")
@@ -169,11 +174,12 @@ func TestCSVValidationAndFormulaProtection(t *testing.T) {
 			t.Fatalf("CSV round trip failed for %q: %+v, %v", name, rows, err)
 		}
 	}
-	for _, alias := range []string{
+	aliases := []string{
 		"Game,App ID,My total,Game total,Last achievement",
 		"Name,ID,My Total,Game Total,Date of Last Achievement",
 		"Title,ID,My Achievements,Total Achievements,Date",
-	} {
+	}
+	for _, alias := range aliases {
 		rows, err := parseCSV(strings.NewReader(alias + "\nGame,101,1,2,2026-01-01T01:00:00+01:00\n"))
 		if err != nil || len(rows) != 1 || rows[0].Date != "2026-01-01T00:00:00Z" {
 			t.Errorf("CSV header compatibility failed for %q: %+v, %v", alias, rows, err)
