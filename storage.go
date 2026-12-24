@@ -69,22 +69,24 @@ func writeJSON(path string, value any, backup bool) error {
 
 func prepareDataDir(dir string) error {
 	permissionError := func(path string, err error) error {
-		return fmt.Errorf("Data directory %s is not writable by the container user (UID %d, GID %d): %w", path, os.Geteuid(), os.Getegid(), err)
+		return fmt.Errorf("Cannot prepare %s for UID %d, GID %d: %w. Check that the data mount is writable and its owner matches the process user", path, os.Geteuid(), os.Getegid(), err)
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return permissionError(dir, err)
-	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		info, statErr := os.Stat(dir)
-		if statErr != nil || info.Mode().Perm()&0077 != 0 {
-			return permissionError(dir, err)
+	for _, path := range []string{dir, filepath.Join(dir, "icons")} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			return permissionError(path, err)
 		}
-	}
-	icons := filepath.Join(dir, "icons")
-	if err := os.MkdirAll(icons, 0700); err != nil {
-		return permissionError(icons, err)
-	}
-	for _, path := range []string{dir, icons} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return permissionError(path, err)
+		}
+		if !info.IsDir() {
+			return permissionError(path, errors.New("Expected a directory without symbolic links"))
+		}
+		if info.Mode().Perm() != 0700 {
+			if err := os.Chmod(path, 0700); err != nil {
+				return permissionError(path, err)
+			}
+		}
 		f, err := os.CreateTemp(path, ".sat-permission-*")
 		if err != nil {
 			return permissionError(path, err)

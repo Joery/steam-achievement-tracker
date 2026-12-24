@@ -16,6 +16,9 @@ var version = "1.0.0-beta.1"
 var releaseChannel string
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--container" {
+		log.Fatal(startContainer(os.Args[2:]))
+	}
 	dir := flag.String("data", "./data", "Persistent data directory")
 	listen := flag.String("listen", ":8080", "HTTP listen address")
 	flag.Parse()
