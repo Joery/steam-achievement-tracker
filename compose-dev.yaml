@@ -1,10 +1,18 @@
 services:
   sat:
     build: .
+    # Only the startup step uses these capabilities to prepare /data and switch IDs.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
     cap_drop:
       - ALL
     container_name: steam-achievement-tracker
-    user: "${PUID:-10001}:${PGID:-10001}"
+    environment:
+      PUID: "${PUID:-10001}"
+      PGID: "${PGID:-10001}"
     image: steam-achievement-tracker:latest
     ports:
       - "8080:8080"
