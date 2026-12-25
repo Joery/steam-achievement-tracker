@@ -163,3 +163,30 @@ func TestNextScheduledSync(t *testing.T) {
 		t.Fatal("Disabled schedule was active")
 	}
 }
+
+func TestSyncClockAtMidnight(t *testing.T) {
+	tz, err := time.LoadLocation("Europe/Amsterdam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, tz)
+	for _, tt := range []struct {
+		offset time.Duration
+		want   string
+	}{
+		{-time.Second, "31/12/2025 23:59"},
+		{0, "00:00"},
+		{8*time.Hour + time.Second, "08:00"},
+		{24 * time.Hour, "02/01/2026 00:00"},
+	} {
+		if got := syncClock(now.Add(tt.offset).UTC(), now, tz); got != tt.want {
+			t.Errorf("Offset %s gave %q, want %q", tt.offset, got, tt.want)
+		}
+	}
+	a := App{config: &Config{APIKey: testAPIKey}, db: Database{LastSync: timestamp(now)}}
+	var s SyncState
+	a.syncLabelsLocked(&s, tz, now)
+	if s.LastLabel != "00:00" || s.NextLabel != "08:00" {
+		t.Fatal(s)
+	}
+}

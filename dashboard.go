@@ -29,19 +29,18 @@ type SuggestionGroup struct {
 }
 
 type Dashboard struct {
-	Update                                               UpdateInfo
-	AllRows                                              []GameRow
-	HiddenCount                                          int
-	SuggestionGroups                                     []SuggestionGroup
-	CSRF, SteamID, SteamName, Version, LastSync, Message string
-	Rows                                                 []GameRow
-	Years                                                []YearStat
-	Undated, YearGames, YearExtraSets                    int
-	Completed, Recomplete, InProgress, Unknown           int
-	Sync                                                 SyncState
-	AvatarHash                                           string
-	HasAvatar                                            bool
-	NextSync                                             string
+	Update                                     UpdateInfo
+	AllRows                                    []GameRow
+	HiddenCount                                int
+	SuggestionGroups                           []SuggestionGroup
+	CSRF, SteamID, SteamName, Version, Message string
+	Rows                                       []GameRow
+	Years                                      []YearStat
+	Undated, YearGames, YearExtraSets          int
+	Completed, Recomplete, InProgress, Unknown int
+	Sync                                       SyncState
+	AvatarHash                                 string
+	HasAvatar                                  bool
 }
 
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
@@ -56,9 +55,9 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	if e != nil {
 		tz = time.UTC
 	}
-	nextSync := a.nextSyncDisplayLocked(tz, time.Now())
+	a.syncLabelsLocked(&state, tz, time.Now())
 	a.mu.Unlock()
-	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, LastSync: displayTime(db.LastSync, tz), NextSync: nextSync, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
+	d := Dashboard{CSRF: s.CSRF, SteamID: c.SteamID, SteamName: c.SteamName, Version: version, Sync: state, AvatarHash: db.AvatarHash, HasAvatar: validCachedIcon(filepath.Join(a.dir, "avatar.jpg")), Message: r.URL.Query().Get("message")}
 	d.Years, d.Undated, d.YearGames, d.YearExtraSets = annualStatsWithYears(db, tz, time.Now())
 	var hiddenRows, suggestions []GameRow
 	for id, g := range db.Games {

@@ -16,7 +16,9 @@ func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 		tz = time.UTC
 	}
 	state.LastSync = displayTime(state.LastSync, tz)
-	state.NextSync = a.nextSyncDisplayLocked(tz, time.Now())
+	now := time.Now()
+	state.NextSync = a.nextSyncDisplayLocked(tz, now)
+	a.syncLabelsLocked(&state, tz, now)
 	a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {

@@ -11,6 +11,8 @@ import (
 type SyncState struct {
 	SyncCounts
 	LastCounts          *SyncCounts `json:"last_counts,omitempty"`
+	LastLabel           string      `json:"last_label"`
+	NextLabel           string      `json:"next_label"`
 	Update              UpdateInfo  `json:"update"`
 	Running             bool        `json:"running"`
 	Message             string      `json:"message"`

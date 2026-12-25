@@ -17,8 +17,8 @@
                 document.getElementById('sync-progress').value = status.done;
                 document.getElementById('sync-count').textContent = status.progress_text || '';
                 sync.dataset.warning = String(status.warning);
-                document.getElementById('last-sync').textContent = status.last_sync ? `Last full sync: ${status.last_sync}` : 'No full sync yet';
-                document.getElementById('next-sync').textContent = `Next scheduled sync: ${status.next_sync || 'Disabled'}`;
+                document.getElementById('last-sync').textContent = 'Last sync ' + status.last_label;
+                document.getElementById('next-sync').textContent = 'Next sync ' + status.next_label;
                 document.getElementById('full-summary').textContent = status.individual ? status.full_summary || '' : '';
                 document.getElementById('sync-details').hidden = !status.running || status.individual;
                 document.getElementById('sync-good').textContent = `${status.with_achievements} with achievements`;

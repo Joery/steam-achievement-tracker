@@ -84,21 +84,50 @@ func (a *App) nextScheduledLocked(now time.Time) (time.Time, bool) {
 }
 
 func (a *App) nextSyncDisplayLocked(tz *time.Location, now time.Time) string {
+	return a.nextSyncLabelLocked(tz, now, false)
+}
+
+func (a *App) nextSyncLabelLocked(tz *time.Location, now time.Time, compact bool) string {
 	if a.config != nil && a.config.APIKey == "" {
 		return "API key required"
 	}
 	due, enabled := a.nextScheduledLocked(now)
 	if !enabled {
+		if compact {
+			return "disabled"
+		}
 		return "Disabled"
 	}
-	if a.syncState.Running && !a.syncState.Individual {
+	if a.syncState.Running && (!a.syncState.Individual || !due.After(now)) {
+		if compact {
+			return "after current sync"
+		}
 		return "After current sync"
 	}
 	if !due.After(now) {
-		if a.syncState.Running {
-			return "After current sync"
+		if compact {
+			return "due now"
 		}
 		return "Due now"
 	}
+	if compact {
+		return syncClock(due, now, tz)
+	}
 	return displayTime(timestamp(due), tz)
+}
+
+func syncClock(t, now time.Time, tz *time.Location) string {
+	local := t.In(tz)
+	if local.Format(time.DateOnly) == now.In(tz).Format(time.DateOnly) {
+		return local.Format("15:04")
+	}
+	return local.Format("02/01/2006 15:04")
+}
+
+func (a *App) syncLabelsLocked(s *SyncState, tz *time.Location, now time.Time) {
+	s.LastLabel = "never"
+	if last, err := time.Parse(time.RFC3339, a.db.LastSync); err == nil {
+		s.LastLabel = syncClock(last, now, tz)
+	}
+	s.NextLabel = a.nextSyncLabelLocked(tz, now, true)
 }

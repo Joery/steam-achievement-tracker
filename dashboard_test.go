@@ -100,7 +100,11 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "01/01/2026 00:00:00") || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
+	tz, err := time.LoadLocation(a.config.TimeZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Last sync "+syncClock(time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), time.Now(), tz)) || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
 		t.Fatalf("Render check failed %d", w.Code)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600)
@@ -318,7 +322,7 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 		`Base game: 1/1 · 01/01/2025`,
 		`class="empty-year"`,
 		`>2024</th>`,
-		`id="next-sync">Next scheduled sync:`,
+		`id="next-sync">Next sync `,
 		`class="account-avatar"`,
 		`data-tooltip="Refresh"`,
 		`</html>`,
