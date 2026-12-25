@@ -320,7 +320,7 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 		`>2024</th>`,
 		`id="next-sync">Next scheduled sync:`,
 		`class="account-avatar"`,
-		`title="Refresh"`,
+		`data-tooltip="Refresh"`,
 		`</html>`,
 	}
 	for _, want := range expectedContent {
@@ -421,13 +421,13 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 	if err != nil || address.Query().Get("v") != "2026-01-01T00:00:00Z" {
 		t.Fatal("Icon cache-busting timestamp missing", err)
 	}
-	if !strings.Contains(body, `title="Icon &lt;unavailable&gt;"`) {
+	if !strings.Contains(body, `data-tooltip="Icon &lt;unavailable&gt;"`) {
 		t.Error("Icon error tooltip missing or unescaped")
 	}
-	if !strings.Contains(body, `title="Steam-recognized game completion"`) {
+	if !strings.Contains(body, `data-tooltip="Steam-recognized game completion"`) {
 		t.Error("Steam status tooltip missing")
 	}
-	if !strings.Contains(body, `title="Refresh"`) {
+	if !strings.Contains(body, `data-tooltip="Refresh"`) {
 		t.Error("Refresh tooltip missing")
 	}
 }

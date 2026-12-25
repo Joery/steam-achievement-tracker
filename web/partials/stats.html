@@ -2,7 +2,7 @@
     <dialog id="stats" class="drawer">
         <div class="dialog-head">
             <h2>Stats</h2>
-            <button type="button" class="btn btn-outline-secondary btn-sm" data-close title="Close" aria-label="Close">{{template "icon" "x-lg"}}</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-close data-tooltip="Close" aria-label="Close">{{template "icon" "x-lg"}}</button>
         </div>
         <section class="drawer-section">
             <h3>Completed by year</h3>
@@ -12,7 +12,7 @@
                         <tr>
                             <th scope="col">Year</th>
                             <th scope="col">Games</th>
-                            <th scope="col" title="Completed extra sets">Extra sets</th>
+                            <th scope="col" data-hint tabindex="0" data-tooltip="Completed extra sets">Extra sets</th>
                         </tr>
                     </thead>
                     <tbody>

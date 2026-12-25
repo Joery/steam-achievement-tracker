@@ -9,14 +9,14 @@
                     {{end}}
                     <span>{{.SteamName}}</span>
                 </a>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="theme-toggle" title="Light mode" aria-label="Light mode">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="theme-toggle" data-tooltip="Light mode" aria-label="Light mode">
                     <span class="theme-icon-light">{{template "icon" "sun"}}</span>
                     <span class="theme-icon-dark">{{template "icon" "moon-stars"}}</span>
                 </button>
-                <a href="/settings" class="btn btn-sm btn-outline-secondary" title="Settings" aria-label="Settings">{{template "icon" "gear"}}</a>
+                <a href="/settings" class="btn btn-sm btn-outline-secondary" data-tooltip="Settings" aria-label="Settings">{{template "icon" "gear"}}</a>
                 <form method="post" action="/logout">
                     <input type="hidden" name="csrf" value="{{.CSRF}}">
-                    <button type="submit" class="btn btn-sm btn-outline-secondary" title="Log out" aria-label="Log out">{{template "icon" "box-arrow-right"}}</button>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" data-tooltip="Log out" aria-label="Log out">{{template "icon" "box-arrow-right"}}</button>
                 </form>
             </nav>
         </div>

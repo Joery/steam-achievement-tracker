@@ -11,7 +11,7 @@
         if (!themeToggle)
             return;
         const label = root.dataset.bsTheme === 'dark' ? 'Light mode' : 'Dark mode';
-        themeToggle.title = label;
+        themeToggle.dataset.tooltip = label;
         themeToggle.setAttribute('aria-label', label);
     }
     updateThemeLabel();
