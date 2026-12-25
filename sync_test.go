@@ -103,7 +103,7 @@ func TestSyncProgressRendering(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		body := get("/").Body.String()
-		if !strings.Contains(body, `id="sync-count">500 / 1000 (50%)</span>`) || !strings.Contains(body, "</html>") {
+		if !strings.Contains(body, `id="sync-count">500 of 1,000 games</div>`) || !strings.Contains(body, `id="sync-percent">50%</strong>`) || !strings.Contains(body, "</html>") {
 			t.Fatal("Sync progress missing from dashboard")
 		}
 	}
@@ -175,5 +175,26 @@ func TestLibrarySyncCounts(t *testing.T) {
 	got := restored.syncSnapshot()
 	if got.LastCounts == nil || *got.LastCounts != counts || got.LastSync != "2026-01-01T00:00:00Z" {
 		t.Fatalf("Last full sync did not survive an individual refresh and restart: %+v", got)
+	}
+}
+
+func TestSyncBannerStates(t *testing.T) {
+	last := SyncCounts{Done: 1000, Total: 1000, WithAchievements: 900, NoAchievements: 100}
+	state := SyncState{Running: true, LastCounts: &last}
+	if b := state.Banner(); !b.Preparing || b.Percent != "" || b.Counts.Total != 0 {
+		t.Fatal(b)
+	}
+	state.SyncCounts = SyncCounts{Done: 680, Total: 1000}
+	if b := state.Banner(); b.Title != "Syncing library" || b.Percent != "68%" || b.Subtitle != "680 of 1,000 games" {
+		t.Fatal(b)
+	}
+	state.Individual = true
+	state.Message = "Syncing queued game Example"
+	if b := state.Banner(); !b.Previous || b.Counts != last || b.Title != state.Message || b.Percent != "" {
+		t.Fatal(b)
+	}
+	state = SyncState{LastCounts: &last, Warning: true, Message: "Library sync failed"}
+	if b := state.Banner(); !b.Previous || b.Tone != "warning" || b.Percent != "" {
+		t.Fatal(b)
 	}
 }

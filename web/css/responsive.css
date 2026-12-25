@@ -29,10 +29,6 @@
         display: none;
     }
 
-    .sync-strip {
-        flex-wrap: wrap;
-    }
-
     .search {
         max-width: none;
     }

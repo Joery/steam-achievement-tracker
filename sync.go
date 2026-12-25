@@ -204,14 +204,18 @@ func (a *App) runSync(c Config, only string) {
 		return ids[i] < ids[j]
 	})
 	a.syncState.Total = len(ids)
-	a.syncState.Message = "Checking achievement progress"
+	if only == "" {
+		a.syncState.Message = "Checking achievement progress"
+	}
 	a.mu.Unlock()
 	progress, progressErr := a.steam.achievementProgress(a.ctx, c, ids)
 	if progressErr != nil {
 		log.Print("Optional achievement-progress batch unavailable: ", progressErr)
 	}
 	a.mu.Lock()
-	a.syncState.Message = "Reading achievement data"
+	if only == "" {
+		a.syncState.Message = "Reading achievement data"
+	}
 	if a.syncState.Initial {
 		a.syncState.Message = "Initial Steam sync: Reading achievements"
 	}

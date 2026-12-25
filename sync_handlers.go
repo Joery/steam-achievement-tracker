@@ -23,10 +23,12 @@ func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
 		SyncState
-		ProgressText string `json:"progress_text"`
+		Banner       SyncBanner `json:"banner"`
+		ProgressText string     `json:"progress_text"`
 	}{
 		SyncState:    state,
 		ProgressText: state.ProgressText(),
+		Banner:       state.Banner(),
 	})
 }
 

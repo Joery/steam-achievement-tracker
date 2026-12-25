@@ -7,24 +7,29 @@
         async function poll() {
             try {
                 const response = await fetch('/api/sync', { cache: 'no-store', credentials: 'same-origin' });
-                if (!response.ok || response.redirected)
+                if (response.redirected)
                     return;
+                if (!response.ok)
+                    throw Error('Sync status unavailable');
                 const status = await response.json();
                 sync.dataset.running = String(status.running);
                 document.getElementById('sync-button').disabled = status.running;
-                document.getElementById('sync-message').textContent = status.message || 'Ready to sync';
-                document.getElementById('sync-progress').max = status.total || 1;
-                document.getElementById('sync-progress').value = status.done;
-                document.getElementById('sync-count').textContent = status.progress_text || '';
-                sync.dataset.warning = String(status.warning);
+                const banner = status.banner;
+                sync.dataset.tone = banner.tone;
+                const message = document.getElementById('sync-message');
+                if (message.textContent !== banner.title)
+                    message.textContent = banner.title;
+                document.getElementById('sync-count').textContent = banner.subtitle;
+                document.getElementById('sync-percent').textContent = banner.percent;
+                const bar = document.getElementById('sync-progress');
+                bar.hidden = !banner.preparing && !banner.counts.total;
+                bar.max = banner.counts.total || 1;
+                if (banner.preparing)
+                    bar.removeAttribute('value');
+                else
+                    bar.value = banner.counts.done;
                 document.getElementById('last-sync').textContent = 'Last sync ' + status.last_label;
                 document.getElementById('next-sync').textContent = 'Next sync ' + status.next_label;
-                document.getElementById('full-summary').textContent = status.individual ? status.full_summary || '' : '';
-                document.getElementById('sync-details').hidden = !status.running || status.individual;
-                document.getElementById('sync-good').textContent = `${status.with_achievements} with achievements`;
-                document.getElementById('sync-zero').textContent = `${status.zero_unlocks} not started`;
-                document.getElementById('sync-no').textContent = `${status.no_achievements} without achievements`;
-                document.getElementById('sync-unknown').textContent = `${status.personal_unavailable + status.support_unknown} unknown`;
                 const notice = document.getElementById('release-notice');
                 const update = status.update;
                 if (notice && update) {
