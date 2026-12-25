@@ -1,0 +1,25 @@
+#sat-tooltip {
+    position: fixed;
+    z-index: 1090;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 24px));
+    padding: 7px 10px;
+    color: var(--sat-panel);
+    background: var(--sat-strong);
+    border-radius: 6px;
+    box-shadow: 0 3px 12px rgb(0 0 0 / 16%);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+[data-hint] {
+    cursor: help;
+}
+
+[data-hint]:focus-visible {
+    outline: 2px solid var(--sat-accent);
+    outline-offset: 1px;
+}
