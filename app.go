@@ -112,7 +112,7 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	}
 	cleanupData(dir, a.db.Games, dbExists)
 	a.syncState.Message = a.db.LastSummary
-	a.syncState.Warning = strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
+	a.syncState.Warning = strings.Contains(a.db.LastSummary, "errors") || strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
 	if a.config != nil && a.config.APIKey == "" {
 		a.syncState.Message = credentialNotice
 		a.syncState.Warning = true

@@ -9,25 +9,21 @@ import (
 )
 
 type SyncState struct {
-	Update              UpdateInfo `json:"update"`
-	Running             bool       `json:"running"`
-	Done                int        `json:"done"`
-	Total               int        `json:"total"`
-	Errors              int        `json:"errors"`
-	Message             string     `json:"message"`
-	LastSync            string     `json:"last_sync"`
-	FullSummary         string     `json:"full_summary"`
-	Initial             bool       `json:"initial"`
-	Individual          bool       `json:"individual"`
-	Warning             bool       `json:"warning"`
-	WithAchievements    int        `json:"with_achievements"`
-	NoAchievements      int        `json:"no_achievements"`
-	PersonalUnavailable int        `json:"personal_unavailable"`
-	SupportUnknown      int        `json:"support_unknown"`
-	ZeroUnlocks         int        `json:"zero_unlocks"`
-	ArtworkRevision     uint64     `json:"artwork_revision"`
-	ArtworkPending      int        `json:"artwork_pending"`
-	NextSync            string     `json:"next_sync"`
+	SyncCounts
+	LastCounts          *SyncCounts `json:"last_counts,omitempty"`
+	Update              UpdateInfo  `json:"update"`
+	Running             bool        `json:"running"`
+	Message             string      `json:"message"`
+	LastSync            string      `json:"last_sync"`
+	FullSummary         string      `json:"full_summary"`
+	Initial             bool        `json:"initial"`
+	Individual          bool        `json:"individual"`
+	Warning             bool        `json:"warning"`
+	PersonalUnavailable int         `json:"personal_unavailable"`
+	SupportUnknown      int         `json:"support_unknown"`
+	ArtworkRevision     uint64      `json:"artwork_revision"`
+	ArtworkPending      int         `json:"artwork_pending"`
+	NextSync            string      `json:"next_sync"`
 }
 
 func (s SyncState) ProgressText() string {
@@ -80,7 +76,7 @@ func (a *App) runSync(c Config, only string) {
 		if only == "" {
 			a.db.LastSummary = msg
 			if complete {
-				a.db.LastSync = timestamp(time.Now())
+				a.completeLibrarySyncLocked(timestamp(time.Now()))
 				a.syncRetryAt = time.Time{}
 			} else {
 				a.syncRetryAt = time.Now().Add(syncRetryDelay)
@@ -253,7 +249,6 @@ func (a *App) runSync(c Config, only string) {
 				}
 			}
 			g = cur
-			a.syncState.Errors++
 			if g.HasTotal() && g.GameTotal > 0 {
 				a.syncState.PersonalUnavailable++
 				if forbidden(e) {
@@ -285,21 +280,15 @@ func (a *App) runSync(c Config, only string) {
 			g.IconError = cur.IconError
 			g.FirstAchievement = earlierDate(g.FirstAchievement, cur.FirstAchievement)
 			if g.GameTotal > 0 && g.Known {
-				a.syncState.WithAchievements++
-				if g.MyTotal == 0 {
-					a.syncState.ZeroUnlocks++
-				}
 				successfulPersonal = true
 				denied = 0
-			} else if g.Known && g.GameTotal == 0 {
-				a.syncState.NoAchievements++
-			} else {
+			} else if !g.Known {
 				a.syncState.SupportUnknown++
 			}
 		}
 		g.normalize()
 		a.db.Games[id] = g
-		a.syncState.Done++
+		a.syncState.record(g, e != nil)
 		if a.syncState.Done%20 == 0 {
 			if e := a.saveLocked(); e != nil {
 				log.Print("Checkpoint failed: ", e)
@@ -321,18 +310,20 @@ func (a *App) runSync(c Config, only string) {
 		a.mu.Unlock()
 		if st.Errors > 0 {
 			finish(g.Name+": Achievement sync unavailable", true, true)
+		} else if st.Warnings > 0 {
+			finish(g.Name+": Partial achievement data", true, true)
 		} else {
 			finish(fmt.Sprintf("%s: %d / %d achievements", g.Name, g.MyTotal, g.GameTotal), true, false)
 		}
 		return
 	}
-	prefix := "Sync finished"
-	unknown := st.PersonalUnavailable + st.SupportUnknown
-	warning := st.Errors > 0 || unknown > 0
-	if warning {
-		prefix += " with warnings"
+	message := "Sync completed"
+	if st.Errors > 0 {
+		message = "Sync completed with errors"
+	} else if st.Warnings > 0 {
+		message = "Sync completed with warnings"
 	}
-	finish(fmt.Sprintf("%s: %d games · %d with achievements · %d without achievements · %d unknown", prefix, st.Done, st.WithAchievements, st.NoAchievements, unknown), true, warning)
+	finish(message, true, st.Errors > 0 || st.Warnings > 0)
 }
 
 func (a *App) syncSnapshot() SyncState {
@@ -344,6 +335,7 @@ func (a *App) syncSnapshot() SyncState {
 func (a *App) syncSnapshotLocked() SyncState {
 	state := a.syncState
 	state.LastSync = a.db.LastSync
+	state.LastCounts = a.db.LastCounts
 	state.FullSummary = a.db.LastSummary
 	state.ArtworkRevision = a.artworkRevision
 	state.ArtworkPending = len(a.iconPending)

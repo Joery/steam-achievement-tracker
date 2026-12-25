@@ -47,6 +47,7 @@ type Game struct {
 }
 
 type Database struct {
+	LastCounts     *SyncCounts     `json:"last_sync_counts,omitempty"`
 	LastSummary    string          `json:"last_summary,omitempty"`
 	Version        int             `json:"schema_version"`
 	Games          map[string]Game `json:"games"`

@@ -69,11 +69,11 @@ func TestSyncProgressText(t *testing.T) {
 	}{
 		{SyncState{}, ""},
 		{SyncState{Running: true}, "Preparing…"},
-		{SyncState{Running: true, Total: 1000}, "0 / 1000 (0%)"},
-		{SyncState{Running: true, Done: 500, Total: 1000}, "500 / 1000 (50%)"},
-		{SyncState{Running: true, Done: 1, Total: 3}, "1 / 3 (33%)"},
-		{SyncState{Running: true, Done: 1000, Total: 1000}, "1000 / 1000 (100%)"},
-		{SyncState{Done: 1000, Total: 1000}, ""},
+		{SyncState{Running: true, SyncCounts: SyncCounts{Total: 1000}}, "0 / 1000 (0%)"},
+		{SyncState{Running: true, SyncCounts: SyncCounts{Done: 500, Total: 1000}}, "500 / 1000 (50%)"},
+		{SyncState{Running: true, SyncCounts: SyncCounts{Done: 1, Total: 3}}, "1 / 3 (33%)"},
+		{SyncState{Running: true, SyncCounts: SyncCounts{Done: 1000, Total: 1000}}, "1000 / 1000 (100%)"},
+		{SyncState{SyncCounts: SyncCounts{Done: 1000, Total: 1000}}, ""},
 	}
 	for _, tt := range tests {
 		if got := tt.state.ProgressText(); got != tt.want {
@@ -89,7 +89,7 @@ func TestSyncProgressRendering(t *testing.T) {
 	}
 	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC"}
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
-	a.syncState = SyncState{Running: true, Done: 500, Total: 1000, Message: "Synchronizing"}
+	a.syncState = SyncState{Running: true, SyncCounts: SyncCounts{Done: 500, Total: 1000}, Message: "Synchronizing"}
 	h := a.router()
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", path, nil)
@@ -141,5 +141,39 @@ func TestCompactSyncSummary(t *testing.T) {
 	}
 	if got := (SyncState{PersonalUnavailable: 1, SupportUnknown: 2}).UnknownCount(); got != 3 {
 		t.Fatal(got)
+	}
+}
+
+func TestLibrarySyncCounts(t *testing.T) {
+	var counts SyncCounts
+	counts.Total = 6
+	counts.record(Game{Known: true, GameTotal: 57, MyTotal: 55}, false)
+	counts.record(Game{Known: true, GameTotal: 57}, false)
+	counts.record(Game{Known: true}, false)
+	counts.record(Game{}, false)
+	counts.record(Game{Known: true, Warning: "Partial data", GameTotal: 57}, false)
+	counts.record(Game{Known: true, GameTotal: 57, MyTotal: 55, Warning: "Previous warning"}, true)
+	if counts.Done != 6 || counts.Successful() != 3 || counts.NoAchievements != 1 || counts.ZeroUnlocks != 1 || counts.Warnings != 2 || counts.Errors != 1 {
+		t.Fatalf("Unexpected outcome counts: %+v", counts)
+	}
+	dir := t.TempDir()
+	a, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.syncState.SyncCounts = counts
+	a.completeLibrarySyncLocked("2026-01-01T00:00:00Z")
+	a.syncState = SyncState{Individual: true, Running: true}
+	a.syncState.record(Game{}, true)
+	if err := a.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := newApp(context.Background(), dir, newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := restored.syncSnapshot()
+	if got.LastCounts == nil || *got.LastCounts != counts || got.LastSync != "2026-01-01T00:00:00Z" {
+		t.Fatalf("Last full sync did not survive an individual refresh and restart: %+v", got)
 	}
 }
