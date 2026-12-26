@@ -139,6 +139,8 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		switch {
 		case row.Tracked || row.Hidden:
 			n = 3
+		case row.Availability != "":
+			n = 2
 		case row.HasTotal() && row.GameTotal == 0 && row.Error == "" && row.Warning == "":
 			n = 4
 		case !row.Known || row.GameTotal <= 0 || row.Error != "":

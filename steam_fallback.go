@@ -41,11 +41,17 @@ type globalResponse struct {
 	} `json:"achievementpercentages"`
 }
 
+var errNoSchema = errors.New("Game schema missing")
+var errNoGlobal = errors.New("Global achievement list missing")
+
 func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id string, old Game) (Game, error) {
 	var global globalResponse
 	var schema schemaResponse
 	var player playerResponse
 	se := s.get(ctx, "/ISteamUserStats/GetSchemaForGame/v2/", url.Values{"key": {c.APIKey}, "appid": {id}, "l": {"english"}}, &schema)
+	if se == nil && schema.Game != nil && !placeholderName(schema.Game.Name, id) && !old.NameOverride && placeholderName(old.Name, id) {
+		old.Name = schema.Game.Name
+	}
 	if se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0 && old.GameTotal == 0 && !old.Tracked && !old.HasStats {
 		old.Known = true
 		old.GameTotal = 0
@@ -68,21 +74,18 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 			}
 		}
 	} else if ge == nil {
-		ge = errors.New("Global achievement list missing")
+		ge = errNoGlobal
 	}
 	if se == nil && schema.Game != nil {
-		if schema.Game.Name != "" && !old.NameOverride && placeholderName(old.Name, id) {
-			old.Name = schema.Game.Name
-		}
 		for _, a := range schema.Game.Stats.Achievements {
 			if a.Name != "" {
 				all[a.Name] = true
 			}
 		}
 	} else if se == nil {
-		se = errors.New("Game schema missing")
+		se = errNoSchema
 	}
-	if len(all) == 0 && se == nil && old.GameTotal == 0 && !old.Tracked {
+	if len(all) == 0 && se == nil && old.GameTotal == 0 && !old.Tracked && ge == nil {
 		old.Known = true
 		old.GameTotal = 0
 		old.MyTotal = 0
@@ -103,6 +106,9 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 		if len(all) > 0 && (!old.HasTotal() || len(all) > old.GameTotal) {
 			old.GameTotal = len(all)
 			old.TotalKnown = true
+		}
+		if len(all) == 0 && (!absentDefinitions(se) || !absentDefinitions(ge)) {
+			return old, errors.Join(pe, se, ge)
 		}
 		return old, pe
 	}
@@ -134,7 +140,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 		}
 	}
 	if ge != nil && se != nil {
-		return old, errors.New("Both achievement definition requests failed")
+		return old, errors.Join(se, ge)
 	}
 	if (ge != nil || se != nil) && old.Known && len(all) < old.GameTotal {
 		return old, errors.New("Partial response would reduce total")

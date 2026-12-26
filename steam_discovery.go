@@ -109,29 +109,57 @@ func (s *SteamClient) gameName(ctx context.Context, c Config, id string) (string
 	if err == nil && reply.Game != nil && !placeholderName(reply.Game.Name, id) {
 		return reply.Game.Name, nil
 	}
-	if s.storeBase != "" && validAppID(id) && ctx.Err() == nil {
-		if err := s.pace(ctx); err != nil {
-			return "", err
-		}
-		query := url.Values{"appids": {id}, "l": {"english"}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.storeBase+"/api/appdetails?"+query.Encode(), nil)
-		if err == nil {
-			response, err := s.client.Do(req)
-			if err == nil {
-				defer response.Body.Close()
-				var details map[string]struct {
-					Success bool `json:"success"`
-					Data    struct {
-						Name string `json:"name"`
-					} `json:"data"`
-				}
-				if response.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&details) == nil {
-					if item, ok := details[id]; ok && item.Success && !placeholderName(item.Data.Name, id) {
-						return item.Data.Name, nil
-					}
-				}
-			}
-		}
+	if info, ok := s.storeDetails(ctx, id); ok && !placeholderName(info.Name, id) {
+		return info.Name, nil
 	}
 	return "", fmt.Errorf("Game name unavailable")
+}
+
+type storeInfo struct {
+	Name    string `json:"name"`
+	AppID   uint32 `json:"steam_appid"`
+	Release struct {
+		Upcoming bool `json:"coming_soon"`
+	} `json:"release_date"`
+	Missing bool `json:"-"`
+}
+
+func (s *SteamClient) storeDetails(ctx context.Context, id string) (storeInfo, bool) {
+	if s.storeBase == "" || !validAppID(id) || ctx.Err() != nil || s.pace(ctx) != nil {
+		return storeInfo{}, false
+	}
+	query := url.Values{"appids": {id}, "l": {"english"}, "filters": {"basic,release_date"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.storeBase+"/api/appdetails?"+query.Encode(), nil)
+	if err != nil {
+		return storeInfo{}, false
+	}
+	response, err := s.client.Do(req)
+	if err != nil {
+		return storeInfo{}, false
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return storeInfo{}, false
+	}
+	var details map[string]struct {
+		Success *bool     `json:"success"`
+		Data    storeInfo `json:"data"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&details) != nil {
+		return storeInfo{}, false
+	}
+	item := details[id]
+	if item.Success == nil {
+		return storeInfo{}, false
+	}
+	if !*item.Success {
+		return storeInfo{Missing: true}, true
+	}
+	if item.Data.AppID != 0 && strconv.FormatUint(uint64(item.Data.AppID), 10) != id {
+		return storeInfo{}, false
+	}
+	if placeholderName(item.Data.Name, id) {
+		return storeInfo{}, false
+	}
+	return item.Data, true
 }

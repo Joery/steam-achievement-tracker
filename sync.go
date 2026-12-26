@@ -10,21 +10,21 @@ import (
 
 type SyncState struct {
 	SyncCounts
-	LastCounts          *SyncCounts `json:"last_counts,omitempty"`
-	LastLabel           string      `json:"last_label"`
-	NextLabel           string      `json:"next_label"`
-	Update              UpdateInfo  `json:"update"`
-	Running             bool        `json:"running"`
-	Message             string      `json:"message"`
-	LastSync            string      `json:"last_sync"`
-	FullSummary         string      `json:"full_summary"`
-	Initial             bool        `json:"initial"`
-	Individual          bool        `json:"individual"`
-	Warning             bool        `json:"warning"`
-	SupportUnknown      int         `json:"support_unknown"`
-	ArtworkRevision     uint64      `json:"artwork_revision"`
-	ArtworkPending      int         `json:"artwork_pending"`
-	NextSync            string      `json:"next_sync"`
+	LastCounts      *SyncCounts `json:"last_counts,omitempty"`
+	LastLabel       string      `json:"last_label"`
+	NextLabel       string      `json:"next_label"`
+	Update          UpdateInfo  `json:"update"`
+	Running         bool        `json:"running"`
+	Message         string      `json:"message"`
+	LastSync        string      `json:"last_sync"`
+	FullSummary     string      `json:"full_summary"`
+	Initial         bool        `json:"initial"`
+	Individual      bool        `json:"individual"`
+	Warning         bool        `json:"warning"`
+	SupportUnknown  int         `json:"support_unknown"`
+	ArtworkRevision uint64      `json:"artwork_revision"`
+	ArtworkPending  int         `json:"artwork_pending"`
+	NextSync        string      `json:"next_sync"`
 }
 
 func (s SyncState) ProgressText() string {
@@ -234,15 +234,11 @@ func (a *App) runSync(c Config, only string) {
 			hint = &p
 		}
 		g, e := a.steam.achievementStats(a.ctx, c, id, old, hint)
-		if placeholderName(g.Name, id) && !g.NameOverride && (g.Tracked || g.GameTotal > 0) {
-			if name, err := a.steam.gameName(a.ctx, c, id); err == nil {
-				g.Name = name
-			}
-		}
 		a.mu.Lock()
 		cur := a.db.Games[id]
 		if e != nil {
 			cur.Error = e.Error()
+			cur.Availability, cur.StoreMissing = "", false
 			cur.LastChecked = timestamp(time.Now())
 			if !cur.Known && g.HasTotal() && (!cur.HasTotal() || g.GameTotal > cur.GameTotal) {
 				cur.GameTotal = g.GameTotal
@@ -287,7 +283,7 @@ func (a *App) runSync(c Config, only string) {
 			if g.GameTotal > 0 && g.Known {
 				successfulPersonal = true
 				denied = 0
-			} else if !g.Known {
+			} else if !g.Known && g.Availability == "" {
 				a.syncState.SupportUnknown++
 			}
 		}
@@ -313,7 +309,9 @@ func (a *App) runSync(c Config, only string) {
 		a.mu.Lock()
 		g := a.db.Games[only]
 		a.mu.Unlock()
-		if st.Errors > 0 {
+		if g.Availability != "" {
+			finish(g.Name+": "+g.Availability, true, false)
+		} else if st.Errors > 0 {
 			finish(g.Name+": Achievement sync unavailable", true, true)
 		} else if st.Warnings > 0 {
 			finish(g.Name+": Partial achievement data", true, true)

@@ -19,6 +19,8 @@ type AchievementSet struct {
 }
 
 type Game struct {
+	Availability        string           `json:"availability,omitempty"`
+	StoreMissing        bool             `json:"store_missing,omitempty"`
 	Hidden              bool             `json:"hidden,omitempty"`
 	IconAttempt         string           `json:"icon_attempt,omitempty"`
 	Name                string           `json:"name"`

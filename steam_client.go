@@ -183,6 +183,8 @@ func (s *SteamClient) request(ctx context.Context, method, path string, q url.Va
 	return last
 }
 
+var errNoResponse = errors.New("Response unavailable")
+
 func (s *SteamClient) service(ctx context.Context, c Config, method string, args map[string]any, dst any) error {
 	payload, e := json.Marshal(args)
 	if e != nil {
@@ -199,7 +201,7 @@ func (s *SteamClient) service(ctx context.Context, c Config, method string, args
 		return e
 	}
 	if len(raw.Response) == 0 || string(raw.Response) == "null" || string(raw.Response) == "{}" {
-		return fmt.Errorf("%s: Response unavailable", method)
+		return fmt.Errorf("%s: %w", method, errNoResponse)
 	}
 	if e = json.Unmarshal(raw.Response, dst); e != nil {
 		return fmt.Errorf("%s: Unsupported response format", method)

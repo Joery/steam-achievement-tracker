@@ -5,7 +5,9 @@
             <span class="visually-hidden">Steam App ID</span>
             {{.ID}}
         </span>
-        {{if and .HasTotal (gt .GameTotal 0)}}
+        {{if .Availability}}
+            <span>{{.Availability}}</span>
+        {{else if and .HasTotal (gt .GameTotal 0)}}
             {{if and .Known (not .Error)}}
                 <span data-hint tabindex="0" data-tooltip="{{.MyTotal}} of {{.GameTotal}} achievements unlocked">
                     {{template "icon" "trophy"}}

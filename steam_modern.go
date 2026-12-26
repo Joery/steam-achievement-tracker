@@ -45,6 +45,8 @@ type modernPlayer struct {
 	Version *int    `json:"schema_version"`
 }
 
+var errNoDefinitions = errors.New("GetGameAchievements: No positive achievement definitions")
+
 func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, error) {
 	n, e := strconv.ParseUint(id, 10, 32)
 	if e != nil {
@@ -55,13 +57,13 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		return old, e
 	}
 	if len(schema.Achievements) == 0 {
-		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && !old.Tracked && !old.HasStats && old.GameTotal == 0 && old.MyTotal == 0 {
+		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && !old.Tracked && !old.HasStats && old.GameTotal == 0 && old.MyTotal == 0 && old.LastAchievement == "" && !old.EverCompleted && len(old.Sets) == 0 {
 			old.Known, old.UnlockedKnown, old.TotalKnown = true, false, false
 			old.LastChecked = timestamp(time.Now())
 			old.Error, old.Warning = "", ""
 			return old, nil
 		}
-		return old, errors.New("GetGameAchievements: No positive achievement definitions")
+		return old, errNoDefinitions
 	}
 	defs := map[uint32]modernDefinition{}
 	names := map[string]bool{}

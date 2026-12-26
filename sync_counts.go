@@ -1,6 +1,8 @@
 package main
 
 type SyncCounts struct {
+	Unreleased          int `json:"unreleased,omitempty"`
+	Unavailable         int `json:"unavailable,omitempty"`
 	PersonalUnavailable int `json:"personal_unavailable"`
 	Done                int `json:"done"`
 	Total               int `json:"total"`
@@ -20,6 +22,12 @@ func (c *SyncCounts) record(g Game, failed bool) {
 	switch {
 	case failed:
 		c.Errors++
+	case g.Availability == unreleased:
+		c.Unreleased++
+		c.NoAchievements++
+	case g.Availability == appUnavailable:
+		c.Unavailable++
+		c.NoAchievements++
 	case !g.Known || g.Warning != "":
 		c.Warnings++
 	case g.GameTotal == 0:

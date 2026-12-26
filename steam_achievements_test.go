@@ -361,3 +361,80 @@ func TestAchievementProviderFallback(t *testing.T) {
 		t.Fatalf("Fallback provider failed: %+v, %v", g, err)
 	}
 }
+
+func TestSteamAvailability(t *testing.T) {
+	for _, tt := range []struct {
+		name, listing   string
+		old             Game
+		code            int
+		want            string
+		warning, failed bool
+	}{
+		{"Upcoming", `{"success":true,"data":{"name":"Atlantis","release_date":{"coming_soon":true}}}`, Game{}, 403, unreleased, false, false},
+		{"HistoricalFirst", `{"success":false}`, Game{Discovery: "play history"}, 403, "", true, false},
+		{"HistoricalConfirmed", `{"success":false}`, Game{Discovery: "play history", StoreMissing: true}, 403, appUnavailable, false, false},
+		{"Manual", `{"success":false}`, Game{Discovery: "manual"}, 403, "", false, true},
+		{"MissingField", `{}`, Game{Discovery: "play history", StoreMissing: true}, 403, "", false, true},
+		{"Authentication", `{"success":false}`, Game{Discovery: "play history", StoreMissing: true}, 401, "", false, true},
+		{"PreserveHistory", `{"success":false}`, Game{Discovery: "play history", StoreMissing: true, Known: true, GameTotal: 2, MyTotal: 2, LastAchievement: "2026-01-01"}, 403, "", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/appdetails":
+					if r.URL.Query().Get("appids") != "260" || r.URL.Query().Get("key") != "" {
+						t.Error("Unexpected Store query")
+					}
+					fmt.Fprintf(w, `{"260":%s}`, tt.listing)
+				case "/IPlayerService/GetGameAchievements/v1/":
+					fmt.Fprint(w, `{"response":{}}`)
+				case "/ISteamUserStats/GetPlayerAchievements/v1/":
+					w.WriteHeader(tt.code)
+					fmt.Fprint(w, `{"playerstats":{"error":"Profile is not public","success":false}}`)
+				default:
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			s := &SteamClient{base: server.URL, storeBase: server.URL, client: server.Client()}
+			old := tt.old
+			old.Name = "App 260"
+			g, err := s.achievementStats(context.Background(), Config{}, "260", old, nil)
+			if (err != nil) != tt.failed || g.Availability != tt.want || (g.Warning != "") != tt.warning || g.GameTotal != old.GameTotal || g.MyTotal != old.MyTotal || g.LastAchievement != old.LastAchievement {
+				t.Fatalf("Unexpected outcome: %+v %v", g, err)
+			}
+			if tt.warning && !g.StoreMissing {
+				t.Fatal("Expected pending confirmation")
+			}
+			if tt.want == unreleased && g.Name != "Atlantis" || tt.want == appUnavailable && g.Name != "App 260" {
+				t.Fatal(g.Name)
+			}
+			if tt.want != "" {
+				var counts SyncCounts
+				counts.record(g, false)
+				if counts.Successful() != 1 || counts.NoAchievements != 1 || counts.Unreleased+counts.Unavailable != 1 || g.HasTotal() {
+					t.Fatal(counts, g)
+				}
+			}
+		})
+	}
+}
+
+func TestAvailabilityClearsOnLiveProgress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/IPlayerService/GetGameAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":1,"achievements":[{"internal_name":"a","internal_key":1}]}}`)
+		case "/IPlayerService/GetUserAchievements/v1/":
+			fmt.Fprint(w, `{"response":{"schema_hash":1,"achievements":[]}}`)
+		default:
+			t.Error("Unexpected request", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	s := &SteamClient{base: server.URL, storeBase: server.URL, client: server.Client()}
+	g, err := s.achievementStats(context.Background(), Config{}, "101", Game{Name: "Custom", NameOverride: true, Availability: appUnavailable, StoreMissing: true}, nil)
+	if err != nil || g.GameTotal != 1 || !g.Known || g.Availability != "" || g.StoreMissing || g.Name != "Custom" {
+		t.Fatal(g, err)
+	}
+}
