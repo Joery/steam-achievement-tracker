@@ -39,6 +39,37 @@
             paintBar();
         }
         paintBar();
+        const toggle = document.getElementById('sync-toggle');
+        const details = document.getElementById('sync-details');
+        let expanded = false;
+        try {
+            expanded = sessionStorage.getItem('sat-sync-details') === 'open';
+        } catch (_) {}
+        function showDetails() {
+            details.hidden = toggle.hidden || !expanded;
+            toggle.setAttribute('aria-expanded', String(!details.hidden));
+        }
+        toggle.addEventListener('click', () => {
+            expanded = !expanded;
+            showDetails();
+            try {
+                sessionStorage.setItem('sat-sync-details', expanded ? 'open' : 'closed');
+            } catch (_) {}
+        });
+        showDetails();
+        function updateDetails(banner) {
+            const counts = banner.counts;
+            toggle.hidden = !counts.total;
+            showDetails();
+            document.getElementById('sync-good').textContent = number.format(counts.with_achievements);
+            document.getElementById('sync-no').textContent = number.format(counts.no_achievements);
+            document.getElementById('sync-warnings').textContent = number.format(counts.warnings);
+            document.getElementById('sync-errors').textContent = number.format(counts.errors);
+            document.getElementById('sync-notes').hidden = !counts.with_achievements && !counts.warnings && !counts.errors;
+            document.getElementById('sync-zero').textContent = banner.unlock_note;
+            document.getElementById('sync-warning-note').hidden = !counts.warnings;
+            document.getElementById('sync-error-note').textContent = banner.error_note;
+        }
         async function poll() {
             try {
                 const response = await fetch('/api/sync', { cache: 'no-store', credentials: 'same-origin' });
@@ -57,6 +88,7 @@
                 document.getElementById('sync-count').textContent = banner.subtitle;
                 document.getElementById('sync-percent').textContent = banner.percent;
                 updateBar(status);
+                updateDetails(banner);
                 document.getElementById('last-sync').textContent = 'Last sync ' + status.last_label;
                 document.getElementById('next-sync').textContent = 'Next sync ' + status.next_label;
                 const notice = document.getElementById('release-notice');

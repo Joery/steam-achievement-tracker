@@ -169,3 +169,46 @@ h1 {
     color: var(--sat-amber);
     font-weight: 600;
 }
+
+.disclosure {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 40px;
+    padding: 6px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--sat-accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.disclosure::-webkit-details-marker {
+    display: none;
+}
+
+.disclosure::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin: -4px 4px 0 0;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    flex-shrink: 0;
+}
+
+details[open] > .disclosure::after,
+.disclosure[aria-expanded="true"]::after {
+    transform: rotate(225deg);
+    margin-top: 4px;
+}
+
+.disclosure:focus-visible {
+    outline: 2px solid var(--sat-accent);
+    outline-offset: -2px;
+    border-radius: 6px;
+}

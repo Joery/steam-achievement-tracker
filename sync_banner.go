@@ -3,16 +3,19 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 type SyncBanner struct {
-	Title     string     `json:"title"`
-	Subtitle  string     `json:"subtitle"`
-	Percent   string     `json:"percent"`
-	Counts    SyncCounts `json:"counts"`
-	Previous  bool       `json:"previous"`
-	Preparing bool       `json:"preparing"`
-	Tone      string     `json:"tone"`
+	UnlockNote string     `json:"unlock_note"`
+	ErrorNote  string     `json:"error_note"`
+	Title      string     `json:"title"`
+	Subtitle   string     `json:"subtitle"`
+	Percent    string     `json:"percent"`
+	Counts     SyncCounts `json:"counts"`
+	Previous   bool       `json:"previous"`
+	Preparing  bool       `json:"preparing"`
+	Tone       string     `json:"tone"`
 }
 
 func groupedNumber(n int) string {
@@ -40,13 +43,14 @@ func (s SyncState) Banner() SyncBanner {
 	} else if s.Individual || s.Total == 0 {
 		if s.LastCounts != nil {
 			b.Counts = *s.LastCounts
-			b.Previous = s.Individual || s.Message != "Sync completed" && s.Message != "Sync completed with warnings" && s.Message != "Sync completed with errors"
+			b.Previous = s.Individual || s.Message != b.Counts.completionMessage()
 		} else if s.Individual {
 			b.Counts = SyncCounts{}
 			b.Subtitle = s.FullSummary
 		}
 	}
 	c := b.Counts
+	b.UnlockNote, b.ErrorNote = c.UnlockNote(), c.ErrorNote()
 	if c.Total > 0 {
 		noun := "games"
 		if c.Total == 1 {
@@ -70,4 +74,40 @@ func (s SyncState) Banner() SyncBanner {
 		}
 	}
 	return b
+}
+
+func (c SyncCounts) UnlockNote() string {
+	if c.WithAchievements == 0 {
+		return ""
+	}
+	if c.WithAchievements == 1 {
+		if c.ZeroUnlocks == 1 {
+			return "No achievements unlocked yet in this game."
+		}
+		return "This game has unlocked achievements."
+	}
+	if c.ZeroUnlocks == 1 {
+		return fmt.Sprintf("1 of the %s games with achievements has no unlocks yet.", groupedNumber(c.WithAchievements))
+	}
+	return fmt.Sprintf("%s of the %s games with achievements have no unlocks yet.", groupedNumber(c.ZeroUnlocks), groupedNumber(c.WithAchievements))
+}
+
+func (c SyncCounts) ErrorNote() string {
+	if c.Errors == 0 {
+		return ""
+	}
+	games := func(n int) string {
+		if n == 1 {
+			return "1 game"
+		}
+		return groupedNumber(n) + " games"
+	}
+	var parts []string
+	if n := c.PersonalUnavailable; n > 0 {
+		parts = append(parts, "Steam did not return progress for "+games(n)+".")
+	}
+	if n := c.Errors - c.PersonalUnavailable; n > 0 {
+		parts = append(parts, "Could not verify achievements for "+games(n)+".")
+	}
+	return strings.Join(parts, " ") + " Check Steam access in Settings."
 }

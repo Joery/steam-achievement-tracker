@@ -103,7 +103,7 @@ func TestSyncProgressRendering(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		body := get("/").Body.String()
-		if !strings.Contains(body, `id="sync-count">500 of 1,000 games</div>`) || !strings.Contains(body, `id="sync-percent">50%</strong>`) || !strings.Contains(body, "</html>") {
+		if !strings.Contains(body, `id="sync-count">500 of 1,000 games</div>`) || !strings.Contains(body, `id="sync-percent">50%</strong>`) || !strings.Contains(body, `aria-controls="sync-details"`) || !strings.Contains(body, "</html>") {
 			t.Fatal("Sync progress missing from dashboard")
 		}
 	}
@@ -139,7 +139,7 @@ func TestCompactSyncSummary(t *testing.T) {
 	if a.db.LastSummary != want || a.syncState.Message != want || a.syncSnapshot().FullSummary != want {
 		t.Fatal("Saved sync summary was not normalized")
 	}
-	if got := (SyncState{PersonalUnavailable: 1, SupportUnknown: 2}).UnknownCount(); got != 3 {
+	if got := (SyncState{SyncCounts: SyncCounts{PersonalUnavailable: 1}, SupportUnknown: 2}).UnknownCount(); got != 3 {
 		t.Fatal(got)
 	}
 }
@@ -195,6 +195,19 @@ func TestSyncBannerStates(t *testing.T) {
 	}
 	state = SyncState{LastCounts: &last, Warning: true, Message: "Library sync failed"}
 	if b := state.Banner(); !b.Previous || b.Tone != "warning" || b.Percent != "" {
+		t.Fatal(b)
+	}
+}
+
+func TestSyncBreakdown(t *testing.T) {
+	state := SyncState{Running: true, SyncCounts: SyncCounts{Done: 680, Total: 1000, WithAchievements: 510, NoAchievements: 165, Warnings: 3, Errors: 2, PersonalUnavailable: 1, ZeroUnlocks: 120}}
+	b := state.Banner()
+	if b.Counts.Successful() != 675 || b.Counts.Warnings != 3 || b.Counts.Errors != 2 || b.UnlockNote != "120 of the 510 games with achievements have no unlocks yet." || b.ErrorNote == "" {
+		t.Fatal(b)
+	}
+	state.Running = false
+	state.Message = state.completionMessage()
+	if b := state.Banner(); b.Tone != "error" || b.Title != "Sync completed with errors" {
 		t.Fatal(b)
 	}
 }

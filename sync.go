@@ -21,7 +21,6 @@ type SyncState struct {
 	Initial             bool        `json:"initial"`
 	Individual          bool        `json:"individual"`
 	Warning             bool        `json:"warning"`
-	PersonalUnavailable int         `json:"personal_unavailable"`
 	SupportUnknown      int         `json:"support_unknown"`
 	ArtworkRevision     uint64      `json:"artwork_revision"`
 	ArtworkPending      int         `json:"artwork_pending"`
@@ -323,13 +322,7 @@ func (a *App) runSync(c Config, only string) {
 		}
 		return
 	}
-	message := "Sync completed"
-	if st.Errors > 0 {
-		message = "Sync completed with errors"
-	} else if st.Warnings > 0 {
-		message = "Sync completed with warnings"
-	}
-	finish(message, true, st.Errors > 0 || st.Warnings > 0)
+	finish(st.completionMessage(), true, st.Errors > 0 || st.Warnings > 0)
 }
 
 func (a *App) syncSnapshot() SyncState {

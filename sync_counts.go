@@ -1,13 +1,14 @@
 package main
 
 type SyncCounts struct {
-	Done             int `json:"done"`
-	Total            int `json:"total"`
-	WithAchievements int `json:"with_achievements"`
-	NoAchievements   int `json:"no_achievements"`
-	Warnings         int `json:"warnings"`
-	Errors           int `json:"errors"`
-	ZeroUnlocks      int `json:"zero_unlocks"`
+	PersonalUnavailable int `json:"personal_unavailable"`
+	Done                int `json:"done"`
+	Total               int `json:"total"`
+	WithAchievements    int `json:"with_achievements"`
+	NoAchievements      int `json:"no_achievements"`
+	Warnings            int `json:"warnings"`
+	Errors              int `json:"errors"`
+	ZeroUnlocks         int `json:"zero_unlocks"`
 }
 
 func (c SyncCounts) Successful() int {
@@ -35,4 +36,14 @@ func (a *App) completeLibrarySyncLocked(when string) {
 	counts := a.syncState.SyncCounts
 	a.db.LastCounts = &counts
 	a.db.LastSync = when
+}
+
+func (c SyncCounts) completionMessage() string {
+	if c.Errors > 0 {
+		return "Sync completed with errors"
+	}
+	if c.Warnings > 0 {
+		return "Sync completed with warnings"
+	}
+	return "Sync completed"
 }

@@ -24,6 +24,32 @@
                 <span id="last-sync">Last sync {{.Sync.LastLabel}}</span>
                 <span id="next-sync">Next sync {{.Sync.NextLabel}}</span>
             </div>
+            <button type="button" class="disclosure" id="sync-toggle" aria-controls="sync-details" aria-expanded="false" {{if not $banner.Counts.Total}}hidden{{end}}>Sync details</button>
+        </div>
+        <div class="sync-breakdown" id="sync-details" hidden>
+            <dl>
+                <div>
+                    <dt>With achievements</dt>
+                    <dd id="sync-good">{{$banner.Counts.WithAchievements}}</dd>
+                </div>
+                <div>
+                    <dt>Without achievements</dt>
+                    <dd id="sync-no">{{$banner.Counts.NoAchievements}}</dd>
+                </div>
+                <div>
+                    <dt>Warnings</dt>
+                    <dd id="sync-warnings" class="sync-warning">{{$banner.Counts.Warnings}}</dd>
+                </div>
+                <div>
+                    <dt>Errors</dt>
+                    <dd id="sync-errors" class="sync-error">{{$banner.Counts.Errors}}</dd>
+                </div>
+            </dl>
+            <div class="sync-notes" id="sync-notes" {{if not (or $banner.Counts.WithAchievements $banner.Counts.Warnings $banner.Counts.Errors)}}hidden{{end}}>
+                <div id="sync-zero">{{$banner.Counts.UnlockNote}}</div>
+                <div id="sync-warning-note" {{if not $banner.Counts.Warnings}}hidden{{end}}>Warnings indicate incomplete data or unknown achievement support.</div>
+                <div id="sync-error-note">{{$banner.Counts.ErrorNote}}</div>
+            </div>
         </div>
     </section>
 {{end}}
