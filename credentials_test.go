@@ -89,7 +89,7 @@ func TestLostSecretRecoveryThroughAuthenticatedSettings(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Steam API key unavailable") || !strings.Contains(w.Body.String(), "API key required") {
 		t.Fatal("Credential recovery message not displayed", w.Code)
 	}
-	if report := a.diagnose(context.Background(), *a.config, "101"); len(report) != 1 || report[0].Result != credentialNotice || calls.Load() != 0 {
+	if report := a.diagnose(context.Background(), *a.config, "101"); len(report.Details) != 1 || report.Details[0].Result != credentialNotice || calls.Load() != 0 {
 		t.Fatal("Diagnostics attempted to use missing credentials")
 	}
 	post := func(password string) *httptest.ResponseRecorder {

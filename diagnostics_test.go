@@ -37,7 +37,7 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
 	w := httptest.NewRecorder()
 	a.router().ServeHTTP(w, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback GetPlayerAchievements") || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -86,23 +86,78 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	if metadataCalls.Load() != 0 {
 		t.Fatal("Read-only diagnostics requested icon metadata")
 	}
+	if report.Tone != "success" || report.Title != "Connected to Steam" {
+		t.Fatal(report)
+	}
 	if fallbackCalls.Load() != 0 {
 		t.Fatal("Fallback called after primary success")
 	}
-	for _, d := range report {
-		if d.Name == "Fallback GetPlayerAchievements" && !d.Optional {
+	for _, d := range report.Details {
+		if d.Name == "Fallback" && !d.Optional {
 			t.Fatal("Fallback failure incorrectly presented as required")
 		}
 	}
 	fail.Store(true)
 	report = a.diagnose(context.Background(), c, "101")
+	if report.Tone != "warning" || report.Title != "Achievement data unavailable" {
+		t.Fatal(report)
+	}
 	if metadataCalls.Load() != 0 {
 		t.Fatal("Read-only diagnostics requested icon metadata")
 	}
-	for _, d := range report {
-		if d.Name == "Personal access" && !d.OK {
+	for _, d := range report.Details {
+		if d.Name == "Personal progress" && !d.OK {
 			return
 		}
 	}
 	t.Fatal("Diagnostics did not report unavailable live data")
+}
+
+func TestDiagnosticSummary(t *testing.T) {
+	for _, tt := range []struct {
+		name, id, title, tone string
+		account, library      bool
+	}{
+		{"MissingAccount", "101", "Could not connect to Steam", "error", false, false},
+		{"PrivateLibrary", "101", "Library unavailable", "error", true, false},
+		{"NoGame", "", "Library accessible", "warning", true, true},
+		{"Fallback", "101", "Connected using fallback", "warning", true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/ISteamUser/GetPlayerSummaries/v2/":
+					if tt.account {
+						fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Example"}]}}`)
+						return
+					}
+				case "/IPlayerService/GetOwnedGames/v1/":
+					if tt.library {
+						fmt.Fprint(w, `{"response":{"game_count":0,"games":[]}}`)
+						return
+					}
+				case "/ISteamUserStats/GetSchemaForGame/v2/":
+					fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+					return
+				case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+					fmt.Fprint(w, `{"achievementpercentages":{"achievements":[{"name":"a"}]}}`)
+					return
+				case "/ISteamUserStats/GetPlayerAchievements/v1/":
+					fmt.Fprint(w, `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1,"unlocktime":1767225600}]}}`)
+					return
+				}
+				http.Error(w, "Unavailable "+testAPIKey, http.StatusForbidden)
+			}))
+			defer server.Close()
+			a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, client: server.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := Config{APIKey: testAPIKey, SteamID: "76561198000000000"}
+			report := a.diagnose(context.Background(), c, tt.id)
+			if report.Title != tt.title || report.Tone != tt.tone || strings.Contains(fmt.Sprint(report), testAPIKey) {
+				t.Fatalf("Unexpected diagnostic summary for %s", tt.name)
+			}
+		})
+	}
 }

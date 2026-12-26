@@ -11,28 +11,39 @@ import (
 
 type Diagnostic struct {
 	Name, Result string
-	OK           bool
-	Optional     bool
+	OK, Optional bool
 }
 
-func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
+type DiagnosticReport struct {
+	Title, Message, Tone string
+	Details              []Diagnostic
+}
+
+func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticReport {
+	report := &DiagnosticReport{}
+	finish := func(tone, title, message string) *DiagnosticReport {
+		report.Tone, report.Title, report.Message = tone, title, message
+		return report
+	}
+	add := func(name, value string, ok, optional bool) {
+		report.Details = append(report.Details, Diagnostic{Name: name, Result: safeDetail(value, c.APIKey), OK: ok, Optional: optional})
+	}
 	if c.APIKey == "" {
-		return []Diagnostic{{Name: "Steam connection", Result: credentialNotice}}
+		add("Steam connection", credentialNotice, false, false)
+		return finish("error", "Steam API key required", credentialNotice)
 	}
-	out := []Diagnostic{}
-	add := func(name, result string, ok bool) { out = append(out, Diagnostic{Name: name, Result: result, OK: ok}) }
-	_, name, e := a.steam.resolve(ctx, c.APIKey, c.SteamID)
-	if e != nil {
-		add("Account", e.Error(), false)
-		return out
+	_, name, err := a.steam.resolve(ctx, c.APIKey, c.SteamID)
+	if err != nil {
+		add("Account", err.Error(), false, false)
+		return finish("error", "Could not connect to Steam", "Check your API key and Steam account, then try again.")
 	}
-	add("Account", name, true)
-	owned, e := a.steam.owned(ctx, c)
-	if e != nil {
-		add("Library", e.Error(), false)
-		return out
+	add("Account", name, true, false)
+	owned, err := a.steam.owned(ctx, c)
+	if err != nil {
+		add("Library", err.Error(), false, false)
+		return finish("error", "Library unavailable", "Check that your API key has access to this account.")
 	}
-	add("Library", fmt.Sprintf("%d games accessible", len(owned)), true)
+	add("Library", groupedNumber(len(owned))+" games", true, false)
 	if id == "" {
 		best := -1
 		for _, g := range owned {
@@ -43,93 +54,93 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) []Diagnostic {
 		}
 	}
 	if !validAppID(id) {
-		add("Personal achievements", "Enter an App ID with achievements", false)
-		return out
+		add("Personal progress", "No suitable game found", false, true)
+		return finish("warning", "Library accessible", "Enter the App ID of a game with achievements to test personal progress.")
 	}
+	add("Test App ID", id, true, false)
 	a.mu.Lock()
 	old, exists := a.db.Games[id]
 	a.mu.Unlock()
-	if exists && old.Discovery != "" {
-		add("Discovery source", old.Discovery, true)
-	} else if !exists {
-		add("Discovery source", "Direct App ID", true)
-	} else {
-		add("Discovery source", "Existing local record (source unknown)", true)
+	source := old.Discovery
+	if !exists {
+		source = "Direct App ID"
+	} else if source == "" {
+		source = "Existing local record (source unknown)"
 	}
-	iconResult := "Icon not cached"
+	add("Discovery source", source, true, true)
 	iconOK := validCachedIcon(filepath.Join(a.dir, "icons", id+".jpg"))
+	icon := "Not cached"
 	if iconOK {
-		iconResult = "Icon cached"
-		if old.IconError != "" {
-			iconResult += " · Last refresh failed: " + old.IconError
-		}
-	} else if old.IconError != "" {
-		iconResult = old.IconError
+		icon = "Cached"
 	}
-	out = append(out, Diagnostic{Name: "Game icon", Result: iconResult, OK: iconOK, Optional: !iconOK})
-	old.HasStats = true
-	old.Tracked = true
-	batch, be := a.steam.achievementProgress(ctx, c, []string{id})
+	if old.IconError != "" {
+		icon += " · Last refresh failed: " + old.IconError
+	}
+	add("Game icon", icon, iconOK && old.IconError == "", true)
+	old.HasStats, old.Tracked = true, true
+	batch, batchErr := a.steam.achievementProgress(ctx, c, []string{id})
 	var hint *AchievementProgress
 	if p, ok := batch[id]; ok {
 		hint = &p
-		add("Batch GetAchievementsProgress", fmt.Sprintf("%d/%d (advisory)", p.Unlocked, p.Total), true)
-	} else if be != nil {
-		out = append(out, Diagnostic{Name: "Batch progress (optional)", Result: be.Error(), Optional: true})
+		add("Batch progress", fmt.Sprintf("%d / %d (advisory)", p.Unlocked, p.Total), true, true)
+	} else if batchErr != nil {
+		add("Batch progress", batchErr.Error(), false, true)
 	} else {
-		out = append(out, Diagnostic{Name: "Batch progress (optional)", Result: "No record returned", Optional: true})
+		add("Batch progress", "No record returned", false, true)
 	}
-	modern, me := a.steam.modernAchievementStats(ctx, c, id, old, hint)
-	if me != nil {
-		add("Primary GetUserAchievements", me.Error(), false)
+	game, primaryErr := a.steam.modernAchievementStats(ctx, c, id, old, hint)
+	primary := primaryErr == nil && game.Known && game.GameTotal > 0
+	if primary {
+		add("Primary provider", "Available", true, false)
+		add("Fallback", "Skipped", false, true)
 	} else {
-		add("Primary GetUserAchievements", fmt.Sprintf("%d/%d achievements · %d sets", modern.MyTotal, modern.GameTotal, len(modern.Sets)), modern.Known && modern.GameTotal > 0)
-	}
-	modernOK := me == nil && modern.Known && modern.GameTotal > 0
-	var fallback Game
-	fallbackOK := false
-	if modernOK {
-		out = append(out, Diagnostic{Name: "Fallback GetPlayerAchievements", Result: "Not needed: Primary API succeeded", Optional: true})
-	} else {
-		var fallbackErr error
-		fallback, fallbackErr = a.steam.fallbackAchievementStats(ctx, c, id, old)
+		reason := "No usable achievement data"
+		if primaryErr != nil {
+			reason = primaryErr.Error()
+		}
+		add("Primary provider", reason, false, false)
+		fallback, fallbackErr := a.steam.fallbackAchievementStats(ctx, c, id, old)
 		if fallbackErr == nil && fallback.MyTotal == 0 && ((hint != nil && hint.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
 			fallbackErr = fmt.Errorf("Zero would contradict known unlocks")
 		}
-		fallbackOK = fallbackErr == nil && fallback.Known && fallback.GameTotal > 0
-		if fallbackErr != nil {
-			add("Fallback GetPlayerAchievements", fallbackErr.Error(), false)
-		} else {
-			add("Fallback GetPlayerAchievements", fmt.Sprintf("%d/%d achievements", fallback.MyTotal, fallback.GameTotal), fallbackOK)
-		}
-	}
-	if modernOK || fallbackOK {
-		g := fallback
-		if modernOK {
-			g = modern
-		}
-		msg := "No dated unlock returned"
-		if g.MyTotal == 0 {
-			msg = "No achievements unlocked yet"
-		}
-		if g.LastAchievement != "" {
-			msg = "Unlock timestamp available"
-		}
-		add("Unlock dates", msg, g.LastAchievement != "" || g.MyTotal == 0)
-		add("Achievement sets", fmt.Sprintf("%d validated groups", len(g.Sets)), modernOK && len(g.Sets) > 0)
-		official, _ := g.OfficialStatus()
-		status := "Not available"
-		if modernOK && official != nil {
-			status = "Incomplete"
-			if *official {
-				status = "Completed"
+		if fallbackErr != nil || !fallback.Known || fallback.GameTotal <= 0 {
+			reason = "No usable achievement data"
+			if fallbackErr != nil {
+				reason = fallbackErr.Error()
 			}
+			add("Fallback", reason, false, false)
+			add("Personal progress", "Unavailable", false, false)
+			return finish("warning", "Achievement data unavailable", "The library is accessible. Try a played game with achievements and check Steam access.")
 		}
-		add("Steam completion status", status, modernOK && official != nil)
-	} else {
-		add("Personal access", "Steam did not return usable personal achievements for this game. Try a known played game.", false)
+		game = fallback
+		add("Fallback", "Available", true, false)
 	}
-	return out
+	add("Personal progress", fmt.Sprintf("%d / %d", game.MyTotal, game.GameTotal), true, false)
+	dates := "No dated unlock returned"
+	if game.MyTotal == 0 {
+		dates = "No achievements unlocked yet"
+	} else if game.LastAchievement != "" {
+		dates = "Unlock timestamp available"
+	}
+	add("Unlock dates", dates, game.LastAchievement != "" || game.MyTotal == 0, true)
+	sets := "Unavailable"
+	if primary && len(game.Sets) > 0 {
+		sets = fmt.Sprintf("%d verified", len(game.Sets))
+	}
+	add("Achievement sets", sets, primary && len(game.Sets) > 0, true)
+	official, _ := game.OfficialStatus()
+	status := "Unavailable"
+	if primary && official != nil {
+		status = "Incomplete"
+		if *official {
+			status = "Completed"
+		}
+	}
+	add("Steam status", status, primary && official != nil, true)
+	if !primary {
+		return finish("warning", "Connected using fallback", "Personal progress is accessible. Achievement sets and Steam status may be unavailable.")
+	}
+	return finish("success", "Connected to Steam", "Library and achievements accessible.")
 }
 
 func (a *App) diagnostics(w http.ResponseWriter, r *http.Request, s Session) {

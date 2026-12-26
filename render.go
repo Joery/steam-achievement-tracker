@@ -46,7 +46,7 @@ type FormPage struct {
 	Title, CSRF, Error, Profile, TimeZone, SteamName, SteamID string
 	Setup, Settings, KeyRequired                              bool
 	Version                                                   string
-	Diagnostics                                               []Diagnostic
+	Diagnostics                                               *DiagnosticReport
 	TestID                                                    string
 	SyncInterval                                              int
 	LastSync, NextSync                                        string
