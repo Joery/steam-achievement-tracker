@@ -11,7 +11,9 @@
         <div class="suggestions">
             {{range $index, $group := .SuggestionGroups}}
                 <details class="suggestion-group"{{if eq $index 0}} open{{end}}>
-                    <summary class="disclosure">{{.Title}}</summary>
+                    <summary class="disclosure">
+                        <span>{{.Title}} (<span class="suggestion-count">{{len .Rows}}</span>)</span>
+                    </summary>
                     {{range .Rows}}
                         <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
                             <div>
@@ -31,6 +33,7 @@
             {{else}}
                 <p class="muted">No suggestions yet. Run a full library sync.</p>
             {{end}}
+            <p class="muted" id="no-suggestions" role="status" hidden>No matching games.</p>
         </div>
         <div class="drawer-section">
             <h3>Add by App ID</h3>

@@ -53,7 +53,7 @@ func TestSuggestionOrder(t *testing.T) {
 	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
 	body := w.Body.String()
 	hi, lo, zero, unknown := strings.Index(body, "Z Higher"), strings.Index(body, "A Lower"), strings.Index(body, "Untouched"), strings.Index(body, "Unknown Game")
-	if hi < 0 || lo <= hi || zero <= lo || unknown <= zero || !strings.Contains(body, "Data unavailable") {
+	if hi < 0 || lo <= hi || zero <= lo || unknown <= zero || !strings.Contains(body, `Data unavailable (<span class="suggestion-count">1</span>)`) || !strings.Contains(body, `In progress (<span class="suggestion-count">2</span>)`) {
 		t.Fatal("Incorrect suggestion grouping/order")
 	}
 }
