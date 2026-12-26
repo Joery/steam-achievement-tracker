@@ -203,3 +203,20 @@ func TestDiagnosticDiscoverySource(t *testing.T) {
 		})
 	}
 }
+
+func TestDiagnosticErrorDetails(t *testing.T) {
+	for _, tt := range []struct {
+		err   error
+		label string
+	}{
+		{fmt.Errorf("GetGameAchievements: %w", errNoResponse), "Response unavailable"},
+		{&steamError{Code: 403, Path: "/ISteamUserStats/GetPlayerAchievements/v1/", Detail: `{"playerstats":{"error":"Profile is not public","success":false}}`}, "Profile is not public"},
+		{&steamError{Code: 429, Detail: "Key " + testAPIKey}, "Rate limit reached"},
+		{&steamError{Code: 500, Detail: "<b>Failure</b> 76561198000000000"}, "Steam service unavailable"},
+	} {
+		row := diagnosticFailure("Provider", tt.err, testAPIKey)
+		if row.Result != tt.label || row.Detail == "" || strings.Contains(row.Detail, testAPIKey) || strings.Contains(row.Detail, "76561198000000000") || strings.Contains(row.Detail, "<b>") {
+			t.Fatalf("Unexpected diagnostic for %q", tt.label)
+		}
+	}
+}

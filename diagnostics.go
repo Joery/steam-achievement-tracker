@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -11,8 +13,8 @@ import (
 )
 
 type Diagnostic struct {
-	Name, Result string
-	OK, Optional bool
+	Name, Result, Detail string
+	OK, Optional         bool
 }
 
 type DiagnosticReport struct {
@@ -32,6 +34,52 @@ func diagnosticDiscoverySource(source string, exists bool) string {
 	return string(label)
 }
 
+func diagnosticFailure(name string, err error, key string) Diagnostic {
+	row := Diagnostic{Name: name, Result: "No usable achievement data"}
+	if err == nil {
+		return row
+	}
+	row.Detail = safeDetail(err.Error(), key)
+	var se *steamError
+	if errors.As(err, &se) {
+		row.Result = http.StatusText(se.Code)
+		var reply playerResponse
+		switch {
+		case json.Unmarshal([]byte(se.Detail), &reply) == nil && reply.Stats.Error != "":
+			row.Result = safeDetail(reply.Stats.Error, key)
+		case se.Code == http.StatusTooManyRequests:
+			row.Result = "Rate limit reached"
+		case se.Code == http.StatusMethodNotAllowed:
+			row.Result = "Request method not supported"
+		case se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden:
+			row.Result = "Access denied"
+		case se.Code >= 500:
+			row.Result = "Steam service unavailable"
+		case row.Result == "":
+			row.Result = fmt.Sprintf("Steam HTTP %d", se.Code)
+		}
+	} else {
+		label := row.Detail
+		if before, after, ok := strings.Cut(label, ": "); ok && strings.HasPrefix(before, "Get") {
+			label = after
+		}
+		label = strings.TrimSuffix(label, " (Personal data unavailable)")
+		if strings.Contains(strings.ToLower(label), "mismatch") {
+			label = "Achievement data mismatch"
+		}
+		if label != "" {
+			row.Result = label
+		}
+	}
+	if len([]rune(row.Result)) > 85 {
+		row.Result = "Steam request failed"
+	}
+	if row.Detail == row.Result {
+		row.Detail = ""
+	}
+	return row
+}
+
 func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticReport {
 	report := &DiagnosticReport{}
 	finish := func(tone, title, message string) *DiagnosticReport {
@@ -41,19 +89,22 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 	add := func(name, value string, ok, optional bool) {
 		report.Details = append(report.Details, Diagnostic{Name: name, Result: safeDetail(value, c.APIKey), OK: ok, Optional: optional})
 	}
+  failure := func(name string, err error) {
+    report.Details = append(report.Details, diagnosticFailure(name, err, c.APIKey))
+  }
 	if c.APIKey == "" {
 		add("Steam connection", credentialNotice, false, false)
 		return finish("error", "Steam API key required", credentialNotice)
 	}
 	_, name, err := a.steam.resolve(ctx, c.APIKey, c.SteamID)
 	if err != nil {
-		add("Account", err.Error(), false, false)
+		failure("Account", err)
 		return finish("error", "Could not connect to Steam", "Check your API key and Steam account, then try again.")
 	}
 	add("Account", name, true, false)
 	owned, err := a.steam.owned(ctx, c)
 	if err != nil {
-		add("Library", err.Error(), false, false)
+		failure("Library", err)
 		return finish("error", "Library unavailable", "Check that your API key has access to this account.")
 	}
 	add("Library", groupedNumber(len(owned))+" games", true, false)
@@ -118,21 +169,13 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 		add("Primary provider", "Available", true, false)
 		add("Fallback", "Skipped", false, true)
 	} else {
-		reason := "No usable achievement data"
-		if primaryErr != nil {
-			reason = primaryErr.Error()
-		}
-		add("Primary provider", reason, false, false)
+		failure("Primary provider", primaryErr)
 		fallback, fallbackErr := a.steam.fallbackAchievementStats(ctx, c, id, old)
 		if fallbackErr == nil && fallback.MyTotal == 0 && ((hint != nil && hint.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
 			fallbackErr = fmt.Errorf("Zero would contradict known unlocks")
 		}
 		if fallbackErr != nil || !fallback.Known || fallback.GameTotal <= 0 {
-			reason = "No usable achievement data"
-			if fallbackErr != nil {
-				reason = fallbackErr.Error()
-			}
-			add("Fallback", reason, false, false)
+			failure("Fallback", fallbackErr)
 			add("Personal progress", "Unavailable", false, false)
 			return finish("warning", "Achievement data unavailable", "The library is accessible. Try a played game with achievements and check Steam access.")
 		}

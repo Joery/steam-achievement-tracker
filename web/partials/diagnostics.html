@@ -23,7 +23,7 @@
                                 {{.Name}}
                                 {{if and .Optional (not .OK)}}<small class="muted">(optional)</small>{{end}}
                             </dt>
-                            <dd class="{{if .OK}}diag-ok{{else if .Optional}}muted{{else}}diag-warning{{end}}">{{.Result}}</dd>
+                            <dd class="{{if .OK}}diag-ok{{else if .Optional}}muted{{else}}diag-warning{{end}}"{{if .Detail}} data-hint tabindex="0" data-tooltip="{{.Detail}}"{{end}}>{{.Result}}</dd>
                         </div>
                     {{end}}
                 </dl>
