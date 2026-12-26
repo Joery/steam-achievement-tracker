@@ -6,23 +6,25 @@
             </div>
             <button type="button" class="btn btn-outline-secondary btn-sm" data-close>{{template "icon" "x-lg"}} Close</button>
         </div>
-        <p class="muted">Suggested games from your library, based on completion percentage.</p>
+        <p class="muted">Browse your library or search by game name or App ID.</p>
         <input class="form-control mb-3" type="search" id="suggestion-search" placeholder="Search library..." aria-label="Search available games">
         <div class="suggestions">
-            {{range .SuggestionGroups}}
+            {{range $group := .SuggestionGroups}}
                 <section class="suggestion-group">
                     <h3>{{.Title}}</h3>
                     {{range .Rows}}
                         <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
                             <div>
                                 <strong>{{.Name}}</strong>
-                                <small>{{.ID}} · {{if .HasUnlocked}}{{.MyTotal}}{{else}}?{{end}}/{{.GameTotal}}{{if .Known}} · {{.Percentage}}%{{end}}</small>
+                                <small>{{.ID}}{{if and .HasTotal (gt .GameTotal 0)}} · {{if and .Known (not .Error)}}{{.MyTotal}}/{{.GameTotal}} · {{.Percentage}}%{{else}}?/{{.GameTotal}}{{end}}{{end}}</small>
                             </div>
-                            <form method="post" action="/track">
-                                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                                <input type="hidden" name="id" value="{{.ID}}">
-                                <button type="submit" class="btn btn-outline-primary btn-sm">{{template "icon" "plus-lg"}} Add</button>
-                            </form>
+                            {{if not $group.ReadOnly}}
+                                <form method="post" action="/track">
+                                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                                    <input type="hidden" name="id" value="{{.ID}}">
+                                    <button type="submit" class="btn btn-outline-primary btn-sm">{{template "icon" "plus-lg"}} Add</button>
+                                </form>
+                            {{end}}
                         </div>
                     {{end}}
                 </section>

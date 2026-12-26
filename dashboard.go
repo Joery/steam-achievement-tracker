@@ -24,8 +24,9 @@ type GameRow struct {
 }
 
 type SuggestionGroup struct {
-	Title string
-	Rows  []GameRow
+	ReadOnly bool
+	Title    string
+	Rows     []GameRow
 }
 
 type Dashboard struct {
@@ -62,7 +63,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	var hiddenRows, suggestions []GameRow
 	for id, g := range db.Games {
 		if !g.Hidden && !g.Tracked {
-			if g.HasTotal() && g.GameTotal > 0 {
+			if validAppID(id) {
 				suggestions = append(suggestions, GameRow{Game: g, ID: id, Percentage: g.Percent()})
 			}
 			continue
@@ -112,38 +113,45 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 	}
 	sort.Slice(d.Rows, func(i, j int) bool { return strings.ToLower(d.Rows[i].Name) < strings.ToLower(d.Rows[j].Name) })
-	sort.Slice(suggestions, func(i, j int) bool {
-		x, y := suggestions[i], suggestions[j]
-		if x.Known != y.Known {
-			return x.Known
-		}
-		if x.Known && y.Known {
-			a, b := int64(x.MyTotal)*int64(y.GameTotal), int64(y.MyTotal)*int64(x.GameTotal)
-			if a != b {
-				return a > b
-			}
-		}
-		return strings.ToLower(suggestions[i].Name) < strings.ToLower(suggestions[j].Name)
-	})
 	sort.Slice(hiddenRows, func(i, j int) bool {
 		return strings.ToLower(hiddenRows[i].Name) < strings.ToLower(hiddenRows[j].Name)
 	})
 	d.HiddenCount = len(hiddenRows)
 	d.AllRows = append(append([]GameRow{}, d.Rows...), hiddenRows...)
-	groups := []SuggestionGroup{{Title: "In progress"}, {Title: "Not started"}, {Title: "Achievement data unavailable"}}
+	groups := []SuggestionGroup{
+		{Title: "In progress"}, {Title: "Not started"}, {Title: "Data unavailable"}, {Title: "No achievements", ReadOnly: true},
+	}
 	for _, row := range suggestions {
 		n := 0
-		if !row.Known {
+		switch {
+		case row.HasTotal() && row.GameTotal == 0 && row.Error == "" && row.Warning == "":
+			n = 3
+		case !row.Known || row.GameTotal <= 0 || row.Error != "":
 			n = 2
-		} else if row.MyTotal == 0 {
+		case row.MyTotal == 0:
 			n = 1
 		}
 		groups[n].Rows = append(groups[n].Rows, row)
 	}
-	for _, g := range groups {
-		if len(g.Rows) > 0 {
-			d.SuggestionGroups = append(d.SuggestionGroups, g)
+	for i, group := range groups {
+		if len(group.Rows) == 0 {
+			continue
 		}
+		sort.Slice(group.Rows, func(j, k int) bool {
+			x, y := group.Rows[j], group.Rows[k]
+			if i == 0 {
+				a, b := int64(x.MyTotal)*int64(y.GameTotal), int64(y.MyTotal)*int64(x.GameTotal)
+				if a != b {
+					return a > b
+				}
+			}
+			left, right := strings.ToLower(x.Name), strings.ToLower(y.Name)
+			if left == right {
+				return x.ID < y.ID
+			}
+			return left < right
+		})
+		d.SuggestionGroups = append(d.SuggestionGroups, group)
 	}
 	a.render(w, "dashboard", d)
 }

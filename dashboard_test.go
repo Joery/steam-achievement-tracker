@@ -53,7 +53,7 @@ func TestSuggestionOrder(t *testing.T) {
 	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
 	body := w.Body.String()
 	hi, lo, zero, unknown := strings.Index(body, "Z Higher"), strings.Index(body, "A Lower"), strings.Index(body, "Untouched"), strings.Index(body, "Unknown Game")
-	if hi < 0 || lo <= hi || zero <= lo || unknown <= zero || !strings.Contains(body, "Achievement data unavailable") {
+	if hi < 0 || lo <= hi || zero <= lo || unknown <= zero || !strings.Contains(body, "Data unavailable") {
 		t.Fatal("Incorrect suggestion grouping/order")
 	}
 }
@@ -104,7 +104,7 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Last sync "+syncClock(time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), time.Now(), tz)) || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Achievement data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
+	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Last sync "+syncClock(time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), time.Now(), tz)) || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
 		t.Fatalf("Render check failed %d", w.Code)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600)
@@ -433,5 +433,35 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 	}
 	if !strings.Contains(body, `data-tooltip="Refresh"`) {
 		t.Error("Refresh tooltip missing")
+	}
+}
+
+func TestSuggestionAvailability(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{TimeZone: "UTC"}
+	a.db.Games = map[string]Game{
+		"101": {Name: "Unverified", Error: "Timeout"},
+		"102": {Name: "No awards", Known: true},
+		"103": {Name: "Partial", TotalKnown: true, GameTotal: 57},
+		"104": {Name: "Hidden", Hidden: true},
+		"105": {Name: "Tracked", Tracked: true},
+		"106": {Name: "Uncertain", Known: true, Error: "Timeout"},
+	}
+	w := httptest.NewRecorder()
+	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
+	body := w.Body.String()
+	if strings.Count(body, `data-suggestion="`) != 4 || strings.Count(body, `class="suggestion-group"`) != 2 {
+		t.Fatal("Expected two groups of untracked, visible games")
+	}
+	before, after, ok := strings.Cut(body, "No achievements")
+	if !ok || !strings.Contains(before, `data-suggestion="Unverified 101"`) || !strings.Contains(before, `data-suggestion="Uncertain 106"`) || !strings.Contains(before, `name="id" value="103"`) || !strings.Contains(after, `data-suggestion="No awards 102"`) {
+		t.Fatal("Incorrect availability grouping")
+	}
+	readonly, _, _ := strings.Cut(after, `class="drawer-section"`)
+	if strings.Contains(readonly, `action="/track"`) {
+		t.Fatal("Games without achievements must be read-only in suggestions")
 	}
 }
