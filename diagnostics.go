@@ -107,15 +107,10 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 	}
 	add("Game icon", icon, iconOK && old.IconError == "", true)
 	old.HasStats, old.Tracked = true, true
-	batch, batchErr := a.steam.achievementProgress(ctx, c, []string{id})
+	batch, _ := a.steam.achievementProgress(ctx, c, []string{id})
 	var hint *AchievementProgress
 	if p, ok := batch[id]; ok {
 		hint = &p
-		add("Batch progress", fmt.Sprintf("%d / %d (advisory)", p.Unlocked, p.Total), true, true)
-	} else if batchErr != nil {
-		add("Batch progress", batchErr.Error(), false, true)
-	} else {
-		add("Batch progress", "No record returned", false, true)
 	}
 	game, primaryErr := a.steam.modernAchievementStats(ctx, c, id, old, hint)
 	primary := primaryErr == nil && game.Known && game.GameTotal > 0

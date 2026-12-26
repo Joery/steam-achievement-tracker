@@ -106,16 +106,32 @@ func safeDetail(raw, key string) string {
 }
 
 func (s *SteamClient) get(ctx context.Context, path string, q url.Values, dst any) error {
+	return s.request(ctx, http.MethodGet, path, q, dst)
+}
+
+func (s *SteamClient) request(ctx context.Context, method, path string, q url.Values, dst any) error {
 	var last error
 	q.Set("format", "json")
 	q.Set("cachebuster", strconv.FormatInt(time.Now().UnixNano(), 10))
+	address := s.base + path
+	encoded := q.Encode()
+	if method == http.MethodGet {
+		address += "?" + encoded
+	}
 	for i := 0; i < 3; i++ {
 		if e := s.pace(ctx); e != nil {
 			return e
 		}
-		req, e := http.NewRequestWithContext(ctx, http.MethodGet, s.base+path+"?"+q.Encode(), nil)
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader(encoded)
+		}
+		req, e := http.NewRequestWithContext(ctx, method, address, body)
 		if e != nil {
 			return errors.New("Could not create Steam request")
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", "SteamAchievementTracker/"+version)
@@ -175,7 +191,11 @@ func (s *SteamClient) service(ctx context.Context, c Config, method string, args
 	var raw struct {
 		Response json.RawMessage `json:"response"`
 	}
-	if e = s.get(ctx, "/IPlayerService/"+method+"/v1/", url.Values{"key": {c.APIKey}, "input_json": {string(payload)}}, &raw); e != nil {
+	verb := http.MethodGet
+	if method == "GetAchievementsProgress" {
+		verb = http.MethodPost
+	}
+	if e = s.request(ctx, verb, "/IPlayerService/"+method+"/v1/", url.Values{"key": {c.APIKey}, "input_json": {string(payload)}}, &raw); e != nil {
 		return e
 	}
 	if len(raw.Response) == 0 || string(raw.Response) == "null" || string(raw.Response) == "{}" {

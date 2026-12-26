@@ -38,14 +38,17 @@ func TestBatchProgressValidation(t *testing.T) {
 			SteamID string   `json:"steamid"`
 			AppIDs  []uint32 `json:"appids"`
 		}
-		if err := json.Unmarshal([]byte(r.URL.Query().Get("input_json")), &input); err != nil || input.SteamID != "76561198000000000" || len(input.AppIDs) != 4 {
+		if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || r.PostFormValue("key") != testAPIKey {
+			t.Error("Expected form-encoded POST with key in request body")
+		}
+		if err := json.Unmarshal([]byte(r.PostFormValue("input_json")), &input); err != nil || input.SteamID != "76561198000000000" || len(input.AppIDs) != 4 {
 			t.Errorf("Unexpected batch input: %+v, %v", input, err)
 		}
 		fmt.Fprint(w, `{"response":{"achievement_progress":[{"appid":101,"total":64},{"appid":102,"unlocked":2,"total":10},{"appid":103,"unlocked":5,"total":2},{"appid":999,"total":1}]}}`)
 	}))
 	defer server.Close()
 	s := &SteamClient{base: server.URL, client: server.Client()}
-	out, err := s.achievementProgress(context.Background(), Config{SteamID: "76561198000000000"}, []string{"101", "102", "103", "104"})
+	out, err := s.achievementProgress(context.Background(), Config{APIKey: testAPIKey, SteamID: "76561198000000000"}, []string{"101", "102", "103", "104"})
 	if err != nil || len(out) != 2 || out["101"] != (AchievementProgress{0, 64}) || out["102"] != (AchievementProgress{2, 10}) {
 		t.Fatalf("Unexpected hints: %+v, %v", out, err)
 	}

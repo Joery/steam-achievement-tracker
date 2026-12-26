@@ -149,7 +149,11 @@ func TestCombinedGameAndIconRefresh(t *testing.T) {
 	var personalCalls, metadataCalls, artworkCalls atomic.Int32
 	var changed, failIcon atomic.Bool
 	client := &SteamClient{base: "https://api.steampowered.com", client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
-		if r.Method != http.MethodGet {
+		want := http.MethodGet
+		if r.URL.Path == "/IPlayerService/GetAchievementsProgress/v1/" {
+			want = http.MethodPost
+		}
+		if r.Method != want {
 			t.Errorf("Unexpected request method: %s", r.Method)
 		}
 		if r.URL.Host != "api.steampowered.com" {
