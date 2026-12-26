@@ -40,6 +40,9 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || !strings.Contains(w.Body.String(), `<summary class="disclosure">Technical details</summary>`) || !strings.Contains(w.Body.String(), `data-tone="warning"`) || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
 	}
+	if !strings.Contains(w.Body.String(), ">Existing</dd>") || !strings.Contains(w.Body.String(), ">Not listed</dd>") {
+		t.Fatal("Expected the saved title and current library membership")
+	}
 	if !strings.Contains(w.Body.String(), ">Library</dd>") {
 		t.Fatal("Expected a capitalised discovery source in technical details")
 	}
@@ -91,6 +94,21 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	}
 	if report.Tone != "success" || report.Title != "Connected to Steam" {
 		t.Fatal(report)
+	}
+	for _, item := range []struct{ name, want string }{
+		{"Test game", "Example"},
+		{"Test App ID", "101"},
+		{"In Steam library", "Yes"},
+	} {
+		found := false
+		for _, d := range report.Details {
+			if d.Name == item.name && d.Result == item.want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("Expected %s to be %s", item.name, item.want)
+		}
 	}
 	if fallbackCalls.Load() != 0 {
 		t.Fatal("Fallback called after primary success")

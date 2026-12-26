@@ -70,11 +70,33 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 		add("Personal progress", "No suitable game found", false, true)
 		return finish("warning", "Library accessible", "Enter the App ID of a game with achievements to test personal progress.")
 	}
-	add("Test App ID", id, true, false)
 	a.mu.Lock()
 	old, exists := a.db.Games[id]
 	a.mu.Unlock()
+	listed := "Not listed"
+	for _, app := range owned {
+		if fmt.Sprint(app.AppID) == id {
+			listed = "Yes"
+			old.HasStats = app.HasStats
+			old.Playtime = app.Playtime
+			if !old.NameOverride && !placeholderName(app.Name, id) {
+				old.Name = app.Name
+			}
+			break
+		}
+	}
+	if placeholderName(old.Name, id) {
+		old.Name = "App " + id
+		if !old.NameOverride {
+			if title, err := a.steam.gameName(ctx, c, id); err == nil {
+				old.Name = title
+			}
+		}
+	}
+	add("Test game", old.Name, true, false)
+	add("Test App ID", id, true, false)
 	add("Discovery source", diagnosticDiscoverySource(old.Discovery, exists), true, true)
+	add("In Steam library", listed, true, false)
 	iconOK := validCachedIcon(filepath.Join(a.dir, "icons", id+".jpg"))
 	icon := "Not cached"
 	if iconOK {
