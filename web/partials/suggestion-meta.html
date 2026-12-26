@@ -1,0 +1,32 @@
+{{define "suggestion-meta"}}
+    <div class="suggestion-meta">
+        <span data-hint tabindex="0" data-tooltip="Steam App ID">
+            {{template "icon" "steam"}}
+            <span class="visually-hidden">Steam App ID</span>
+            {{.ID}}
+        </span>
+        {{if and .HasTotal (gt .GameTotal 0)}}
+            {{if and .Known (not .Error)}}
+                <span data-hint tabindex="0" data-tooltip="{{.MyTotal}} of {{.GameTotal}} achievements unlocked">
+                    {{template "icon" "trophy"}}
+                    {{.MyTotal}} / {{.GameTotal}}
+                    <span class="visually-hidden">achievements unlocked</span>
+                </span>
+                <span class="suggestion-progress" data-hint tabindex="0" data-tooltip="{{.RemainingLabel}}">
+                    <svg class="suggestion-ring" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <circle cx="8" cy="8" r="6.8"></circle>
+                        <circle cx="8" cy="8" r="6.8" pathLength="{{.GameTotal}}" stroke-dasharray="{{.MyTotal}} {{.GameTotal}}"></circle>
+                    </svg>
+                    {{.Percentage}}%
+                    <span class="visually-hidden">complete</span>
+                </span>
+            {{else}}
+                <span data-hint tabindex="0" data-tooltip="Personal achievement data unavailable">
+                    {{template "icon" "trophy"}}
+                    ? / {{.GameTotal}}
+                    <span class="visually-hidden">achievements unlocked</span>
+                </span>
+            {{end}}
+        {{end}}
+    </div>
+{{end}}

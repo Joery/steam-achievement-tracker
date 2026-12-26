@@ -18,13 +18,13 @@
                         <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
                             <div>
                                 <strong>{{.Name}}</strong>
-                                <small>{{.ID}}{{if and .HasTotal (gt .GameTotal 0)}} · {{if and .Known (not .Error)}}{{.MyTotal}}/{{.GameTotal}} · {{.Percentage}}%{{else}}?/{{.GameTotal}}{{end}}{{end}}</small>
+                                {{template "suggestion-meta" .}}
                             </div>
                             {{if not $group.ReadOnly}}
                                 <form method="post" action="/track">
                                     <input type="hidden" name="csrf" value="{{$.CSRF}}">
                                     <input type="hidden" name="id" value="{{.ID}}">
-                                    <button type="submit" class="btn btn-outline-primary btn-sm">{{template "icon" "plus-lg"}} Add</button>
+                                    <button type="submit" class="btn btn-outline-primary btn-sm" aria-label="Add {{.Name}}">{{template "icon" "plus-lg"}} Add</button>
                                 </form>
                             {{end}}
                         </div>

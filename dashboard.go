@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -21,6 +22,14 @@ type GameRow struct {
 	Percentage                                      int
 	HasIcon                                         bool
 	SteamStatusClass, CompletedSets                 string
+}
+
+func (row GameRow) RemainingLabel() string {
+	n := max(0, row.GameTotal-row.MyTotal)
+	if n == 1 {
+		return "1 achievement remaining"
+	}
+	return fmt.Sprintf("%d achievements remaining", n)
 }
 
 type SuggestionGroup struct {

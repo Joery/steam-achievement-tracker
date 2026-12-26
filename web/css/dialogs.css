@@ -71,11 +71,87 @@
     border-top: 1px solid var(--sat-border);
 }
 
-.suggestion-row small {
-    display: block;
+.suggestion-row > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.suggestion-row strong {
+    font-size: 15px;
+}
+
+.suggestion-row form {
+    flex-shrink: 0;
+}
+
+.suggestion-row .btn {
+    --bs-btn-color: var(--sat-accent);
+    --bs-btn-border-color: var(--sat-accent);
+    --bs-btn-hover-bg: var(--sat-accent);
+    --bs-btn-hover-color: var(--sat-panel);
+    min-height: 36px;
+    min-width: 66px;
+}
+
+.suggestion-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 18px;
+    margin-top: 2px;
     color: var(--sat-muted);
-    font-size: 11px;
-    margin-top: 4px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.suggestion-meta > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    white-space: nowrap;
+    user-select: text;
+}
+
+.suggestion-meta .sat-icon,
+.suggestion-ring {
+    width: 15px;
+    height: 15px;
+}
+
+.suggestion-progress {
+    font-weight: 650;
+    color: var(--sat-accent);
+}
+
+.suggestion-ring {
+    transform: rotate(-90deg);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.25;
+}
+
+.suggestion-ring circle:first-child {
+    stroke: var(--sat-border);
+}
+
+@media (max-width: 480px) {
+    #add {
+        padding: 16px;
+    }
+
+    .suggestion-row {
+        gap: 6px;
+    }
+
+    .suggestion-meta {
+        gap: 0 10px;
+        font-size: 12px;
+    }
+
+    .suggestion-meta > span {
+        gap: 4px;
+    }
 }
 
 .suggestions {

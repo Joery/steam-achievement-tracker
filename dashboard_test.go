@@ -465,3 +465,39 @@ func TestSuggestionAvailability(t *testing.T) {
 		t.Fatal("Games without achievements must be read-only in suggestions")
 	}
 }
+
+func TestSuggestionMetadata(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name     string
+		game     Game
+		want     []string
+		progress bool
+	}{
+		{"InProgress", Game{Known: true, MyTotal: 55, GameTotal: 57}, []string{"55 / 57", "96%", `stroke-dasharray="55 57"`, "2 achievements remaining", "#trophy"}, true},
+		{"NotStarted", Game{Known: true, GameTotal: 1}, []string{"0 / 1", "0%", "1 achievement remaining"}, true},
+		{"Unavailable", Game{TotalKnown: true, GameTotal: 57}, []string{"? / 57", "Personal achievement data unavailable"}, false},
+		{"UnknownTotal", Game{}, []string{"Steam App ID"}, false},
+		{"NoAchievements", Game{Known: true}, []string{"Steam App ID"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var out strings.Builder
+			row := GameRow{Game: tt.game, ID: "2483190", Percentage: tt.game.Percent()}
+			if err := a.templates.ExecuteTemplate(&out, "suggestion-meta", row); err != nil {
+				t.Fatal(err)
+			}
+			body := out.String()
+			for _, want := range append(tt.want, "2483190", "#steam") {
+				if !strings.Contains(body, want) {
+					t.Errorf("Missing suggestion detail %q", want)
+				}
+			}
+			if strings.Contains(body, `class="suggestion-ring"`) != tt.progress {
+				t.Fatal("Unexpected progress visibility")
+			}
+		})
+	}
+}
