@@ -37,7 +37,7 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
 	w := httptest.NewRecorder()
 	a.router().ServeHTTP(w, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || !strings.Contains(w.Body.String(), `<summary class="disclosure">Technical details</summary>`) || !strings.Contains(w.Body.String(), `data-tone="warning"`) || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
 	}
 }
