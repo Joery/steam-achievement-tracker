@@ -11,7 +11,14 @@
             </div>
             <strong id="sync-percent">{{$banner.Percent}}</strong>
         </div>
-        <progress id="sync-progress" aria-label="Library sync progress" max="{{if $banner.Counts.Total}}{{$banner.Counts.Total}}{{else}}1{{end}}" {{if not $banner.Preparing}}value="{{$banner.Counts.Done}}"{{end}} {{if not (or $banner.Preparing $banner.Counts.Total)}}hidden{{end}}></progress>
+        <div id="sync-progress" data-preparing="{{$banner.Preparing}}" data-animate="{{and .Sync.Running (not .Sync.Individual)}}" data-total="{{$banner.Counts.Total}}" data-done="{{$banner.Counts.Done}}" {{if not (or $banner.Preparing $banner.Counts.Total)}}hidden{{end}}>
+            <div class="sync-track" aria-hidden="true"></div>
+            <div class="sync-fill" role="group" aria-label="Library sync results">
+                <button type="button" class="sync-segment sync-success" data-hint data-count="{{$banner.Counts.Successful}}" aria-label="Successful" hidden></button>
+                <button type="button" class="sync-segment sync-warning" data-hint data-count="{{$banner.Counts.Warnings}}" aria-label="Warnings" hidden></button>
+                <button type="button" class="sync-segment sync-error" data-hint data-count="{{$banner.Counts.Errors}}" aria-label="Errors" hidden></button>
+            </div>
+        </div>
         <div class="sync-footer">
             <div class="sync-schedule">
                 <span id="last-sync">Last sync {{.Sync.LastLabel}}</span>

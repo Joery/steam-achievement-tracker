@@ -94,11 +94,86 @@
 }
 
 #sync-progress {
-    width: 100%;
+    position: relative;
+    height: 36px;
+}
+
+.sync-track,
+.sync-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+}
+
+.sync-track {
+    background: var(--sat-border);
     height: 10px;
+    margin: auto;
+}
+
+.sync-fill {
+    display: flex;
+    right: auto;
+    transition: width .4s ease;
+}
+
+.sync-segment {
+    flex: 0 1 0;
+    min-width: 36px;
+    border: 0;
+    padding: 0;
+    color: var(--sat-green);
+    background: none;
+    border-radius: 5px;
+    touch-action: manipulation;
+}
+
+.sync-warning {
+    color: var(--sat-amber);
+}
+
+.sync-error {
+    color: var(--sat-red);
+}
+
+.sync-segment::before {
+    content: "";
     display: block;
-    margin: 12px 0;
-    accent-color: var(--sat-accent);
+    height: 10px;
+    border-radius: 2px;
+    background-color: currentColor;
+}
+
+.sync-segment:not([hidden]) ~ .sync-segment::before {
+    margin-left: 2px;
+}
+
+.sync-segment:hover::before,
+.sync-segment:focus-visible::before {
+    filter: brightness(1.12);
+}
+
+#sync-progress[data-preparing="true"] .sync-track {
+    background-color: var(--sat-accent);
+}
+
+#sync-progress[data-animate="true"] .sync-segment::before,
+#sync-progress[data-preparing="true"] .sync-track {
+    background-image: linear-gradient(45deg, rgb(255 255 255 / 27%) 25%, transparent 25% 50%, rgb(255 255 255 / 27%) 50% 75%, transparent 75%);
+    background-size: 16px 16px;
+    animation: sync-stripes .85s linear infinite;
+}
+
+@keyframes sync-stripes {
+    to {
+        background-position: 16px 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sync-fill {
+        transition: none;
+    }
 }
 
 @media (max-width: 540px) {

@@ -4,6 +4,41 @@
     if (sync) {
         let wasRunning = sync.dataset.running === 'true';
         const initialArtworkRevision = Number(sync.dataset.artworkRevision || 0);
+        const bar = document.getElementById('sync-progress');
+        const fill = bar.querySelector('.sync-fill');
+        const segments = [...fill.children];
+        const number = new Intl.NumberFormat('en-US');
+        function paintBar() {
+            const total = Number(bar.dataset.total);
+            const done = Number(bar.dataset.done);
+            const preparing = bar.dataset.preparing === 'true';
+            bar.hidden = !preparing && !total;
+            let visible = 0;
+            for (const segment of segments) {
+                const count = Number(segment.dataset.count);
+                segment.hidden = !count;
+                if (!count)
+                    continue;
+                visible++;
+                segment.style.flexGrow = String(count);
+                const label = segment.getAttribute('aria-label');
+                segment.dataset.tooltip = label + ': ' + number.format(count) + ' of ' + number.format(done) + ' processed';
+            }
+            fill.style.width = (total ? 100 * done / total : 0) + '%';
+            fill.style.minWidth = 'min(100%, ' + visible * 36 + 'px)';
+        }
+        function updateBar(status) {
+            const { counts, preparing } = status.banner;
+            bar.dataset.preparing = String(preparing);
+            bar.dataset.animate = String(status.running && !status.individual);
+            bar.dataset.total = counts.total;
+            bar.dataset.done = counts.done;
+            segments[0].dataset.count = counts.with_achievements + counts.no_achievements;
+            segments[1].dataset.count = counts.warnings;
+            segments[2].dataset.count = counts.errors;
+            paintBar();
+        }
+        paintBar();
         async function poll() {
             try {
                 const response = await fetch('/api/sync', { cache: 'no-store', credentials: 'same-origin' });
@@ -21,13 +56,7 @@
                     message.textContent = banner.title;
                 document.getElementById('sync-count').textContent = banner.subtitle;
                 document.getElementById('sync-percent').textContent = banner.percent;
-                const bar = document.getElementById('sync-progress');
-                bar.hidden = !banner.preparing && !banner.counts.total;
-                bar.max = banner.counts.total || 1;
-                if (banner.preparing)
-                    bar.removeAttribute('value');
-                else
-                    bar.value = banner.counts.done;
+                updateBar(status);
                 document.getElementById('last-sync').textContent = 'Last sync ' + status.last_label;
                 document.getElementById('next-sync').textContent = 'Next sync ' + status.next_label;
                 const notice = document.getElementById('release-notice');
