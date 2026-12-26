@@ -18,9 +18,12 @@
                         <div class="suggestion-row" data-suggestion="{{.Name}} {{.ID}}">
                             <div>
                                 <strong>{{.Name}}</strong>
+                                {{if .Hidden}}<small class="muted ms-1">Hidden</small>{{end}}
                                 {{template "suggestion-meta" .}}
                             </div>
-                            {{if not $group.ReadOnly}}
+                            {{if or .Tracked .Hidden}}
+                                <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="{{.Name}} already tracked" disabled>{{template "icon" "plus-lg"}} Add</button>
+                            {{else if not $group.ReadOnly}}
                                 <form method="post" action="/track">
                                     <input type="hidden" name="csrf" value="{{$.CSRF}}">
                                     <input type="hidden" name="id" value="{{.ID}}">

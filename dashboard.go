@@ -71,10 +71,10 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	d.Years, d.Undated, d.YearGames, d.YearExtraSets = annualStatsWithYears(db, tz, time.Now())
 	var hiddenRows, suggestions []GameRow
 	for id, g := range db.Games {
+		if validAppID(id) {
+			suggestions = append(suggestions, GameRow{Game: g, ID: id, Percentage: g.Percent()})
+		}
 		if !g.Hidden && !g.Tracked {
-			if validAppID(id) {
-				suggestions = append(suggestions, GameRow{Game: g, ID: id, Percentage: g.Percent()})
-			}
 			continue
 		}
 		status := g.Status()
@@ -128,13 +128,19 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	d.HiddenCount = len(hiddenRows)
 	d.AllRows = append(append([]GameRow{}, d.Rows...), hiddenRows...)
 	groups := []SuggestionGroup{
-		{Title: "In progress"}, {Title: "Not started"}, {Title: "Data unavailable"}, {Title: "No achievements", ReadOnly: true},
+		{Title: "In progress"},
+		{Title: "Not started"},
+		{Title: "Data unavailable"},
+		{Title: "Already tracked", ReadOnly: true},
+		{Title: "No achievements", ReadOnly: true},
 	}
 	for _, row := range suggestions {
 		n := 0
 		switch {
-		case row.HasTotal() && row.GameTotal == 0 && row.Error == "" && row.Warning == "":
+		case row.Tracked || row.Hidden:
 			n = 3
+		case row.HasTotal() && row.GameTotal == 0 && row.Error == "" && row.Warning == "":
+			n = 4
 		case !row.Known || row.GameTotal <= 0 || row.Error != "":
 			n = 2
 		case row.MyTotal == 0:

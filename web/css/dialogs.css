@@ -93,6 +93,12 @@
     min-width: 66px;
 }
 
+.suggestion-row .btn:disabled {
+    flex-shrink: 0;
+    color: var(--sat-muted);
+    border-color: var(--sat-muted);
+}
+
 .suggestion-meta {
     display: flex;
     align-items: center;

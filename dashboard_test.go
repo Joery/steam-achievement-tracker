@@ -453,12 +453,16 @@ func TestSuggestionAvailability(t *testing.T) {
 	w := httptest.NewRecorder()
 	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
 	body := w.Body.String()
-	if strings.Count(body, `class="suggestion-group" open`) != 1 || strings.Count(body, `data-suggestion="`) != 4 || strings.Count(body, `class="suggestion-group"`) != 2 {
-		t.Fatal("Expected two groups of untracked, visible games")
+	if strings.Count(body, `class="suggestion-group" open`) != 1 || strings.Count(body, `data-suggestion="`) != 6 || strings.Count(body, `class="suggestion-group"`) != 3 {
+		t.Fatal("Expected three groups and one initially expanded section")
 	}
 	before, after, ok := strings.Cut(body, "No achievements")
 	if !ok || !strings.Contains(before, `data-suggestion="Unverified 101"`) || !strings.Contains(before, `data-suggestion="Uncertain 106"`) || !strings.Contains(before, `name="id" value="103"`) || !strings.Contains(after, `data-suggestion="No awards 102"`) {
 		t.Fatal("Incorrect availability grouping")
+	}
+	unavailable, tracked, found := strings.Cut(before, "Already tracked")
+	if !found || !strings.Contains(unavailable, "Data unavailable") || !strings.Contains(tracked, `data-suggestion="Hidden 104"`) || !strings.Contains(tracked, `data-suggestion="Tracked 105"`) || strings.Count(tracked, `already tracked" disabled`) != 2 || strings.Contains(tracked, `action="/track"`) {
+		t.Fatal("Expected disabled actions for tracked and hidden games before the No achievements section")
 	}
 	readonly, _, _ := strings.Cut(after, `class="drawer-section"`)
 	if strings.Contains(readonly, `action="/track"`) {
