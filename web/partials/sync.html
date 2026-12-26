@@ -32,7 +32,7 @@
                     <dt>With achievements</dt>
                     <dd id="sync-good">{{$banner.Counts.WithAchievements}}</dd>
                 </div>
-                <div>
+                <div id="sync-without"{{if $banner.WithoutHint}} data-hint tabindex="0" data-tooltip="{{$banner.WithoutHint}}"{{end}}>
                     <dt>Without achievements</dt>
                     <dd id="sync-no">{{$banner.Counts.NoAchievements}}</dd>
                 </div>

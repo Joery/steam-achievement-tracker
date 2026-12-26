@@ -63,6 +63,16 @@
             showDetails();
             document.getElementById('sync-good').textContent = number.format(counts.with_achievements);
             document.getElementById('sync-no').textContent = number.format(counts.no_achievements);
+            const without = document.getElementById('sync-without');
+            if (banner.without_hint) {
+                without.dataset.tooltip = banner.without_hint;
+                without.toggleAttribute('data-hint', true);
+                without.tabIndex = 0;
+            } else {
+                delete without.dataset.tooltip;
+                without.removeAttribute('data-hint');
+                without.removeAttribute('tabindex');
+            }
             document.getElementById('sync-warnings').textContent = number.format(counts.warnings);
             document.getElementById('sync-errors').textContent = number.format(counts.errors);
             document.getElementById('sync-notes').hidden = !counts.with_achievements && !counts.warnings && !counts.errors;

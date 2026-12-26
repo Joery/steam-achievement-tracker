@@ -7,15 +7,16 @@ import (
 )
 
 type SyncBanner struct {
-	UnlockNote string     `json:"unlock_note"`
-	ErrorNote  string     `json:"error_note"`
-	Title      string     `json:"title"`
-	Subtitle   string     `json:"subtitle"`
-	Percent    string     `json:"percent"`
-	Counts     SyncCounts `json:"counts"`
-	Previous   bool       `json:"previous"`
-	Preparing  bool       `json:"preparing"`
-	Tone       string     `json:"tone"`
+	WithoutHint string     `json:"without_hint"`
+	UnlockNote  string     `json:"unlock_note"`
+	ErrorNote   string     `json:"error_note"`
+	Title       string     `json:"title"`
+	Subtitle    string     `json:"subtitle"`
+	Percent     string     `json:"percent"`
+	Counts      SyncCounts `json:"counts"`
+	Previous    bool       `json:"previous"`
+	Preparing   bool       `json:"preparing"`
+	Tone        string     `json:"tone"`
 }
 
 func groupedNumber(n int) string {
@@ -50,6 +51,7 @@ func (s SyncState) Banner() SyncBanner {
 		}
 	}
 	c := b.Counts
+	b.WithoutHint = c.WithoutHint()
 	b.UnlockNote, b.ErrorNote = c.UnlockNote(), c.ErrorNote()
 	if c.Total > 0 {
 		noun := "games"
@@ -74,6 +76,27 @@ func (s SyncState) Banner() SyncBanner {
 		}
 	}
 	return b
+}
+
+func gameCount(n int, adjective string) string {
+	if n == 1 {
+		return "1 " + adjective + "game"
+	}
+	return groupedNumber(n) + " " + adjective + "games"
+}
+
+func (c SyncCounts) WithoutHint() string {
+	var parts []string
+	if c.Unreleased > 0 {
+		parts = append(parts, gameCount(c.Unreleased, "unreleased "))
+	}
+	if c.Unavailable > 0 {
+		parts = append(parts, gameCount(c.Unavailable, "unavailable "))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Includes " + strings.Join(parts, " and ")
 }
 
 func (c SyncCounts) UnlockNote() string {

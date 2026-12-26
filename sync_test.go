@@ -211,3 +211,19 @@ func TestSyncBreakdown(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestWithoutAchievementsHint(t *testing.T) {
+	for _, tt := range []struct {
+		counts SyncCounts
+		want   string
+	}{
+		{SyncCounts{NoAchievements: 5}, ""},
+		{SyncCounts{NoAchievements: 5, Unreleased: 1}, "Includes 1 unreleased game"},
+		{SyncCounts{NoAchievements: 5, Unavailable: 2}, "Includes 2 unavailable games"},
+		{SyncCounts{NoAchievements: 5, Unreleased: 1, Unavailable: 1}, "Includes 1 unreleased game and 1 unavailable game"},
+	} {
+		if got := (SyncState{SyncCounts: tt.counts}).Banner().WithoutHint; got != tt.want || tt.counts.Successful() != 5 {
+			t.Fatalf("Unexpected breakdown %q for %+v", got, tt.counts)
+		}
+	}
+}
