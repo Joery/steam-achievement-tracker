@@ -453,7 +453,7 @@ func TestSuggestionAvailability(t *testing.T) {
 	w := httptest.NewRecorder()
 	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
 	body := w.Body.String()
-	if strings.Count(body, `data-suggestion="`) != 4 || strings.Count(body, `class="suggestion-group"`) != 2 {
+	if strings.Count(body, `class="suggestion-group" open`) != 1 || strings.Count(body, `data-suggestion="`) != 4 || strings.Count(body, `class="suggestion-group"`) != 2 {
 		t.Fatal("Expected two groups of untracked, visible games")
 	}
 	before, after, ok := strings.Cut(body, "No achievements")

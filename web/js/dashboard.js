@@ -92,12 +92,4 @@
         updateView();
         apply();
     }
-    const suggestions = document.getElementById('suggestion-search');
-    suggestions?.addEventListener('input', () => {
-        const q = suggestions.value.toLowerCase().trim();
-        document.querySelectorAll('[data-suggestion]').forEach(row => {
-            row.hidden = !row.dataset.suggestion.toLowerCase().includes(q);
-        });
-        document.querySelectorAll('.suggestion-group').forEach(group => group.hidden = !group.querySelector('.suggestion-row:not([hidden])'));
-    });
 })();
