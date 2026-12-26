@@ -30,7 +30,7 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	}
 	a.config = &Config{SteamID: "76561198000000000", SteamName: "Example", TimeZone: "UTC", APIKey: strings.Repeat("a", 32)}
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
-	a.db.Games["123"] = Game{Name: "Existing", Known: true, Tracked: true, MyTotal: 2, GameTotal: 2}
+	a.db.Games["123"] = Game{Name: "Existing", Discovery: "library", Known: true, Tracked: true, MyTotal: 2, GameTotal: 2}
 	before := a.db.Games["123"]
 	req := httptest.NewRequest("POST", "/diagnostics", strings.NewReader("csrf=csrf&id=123"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -39,6 +39,9 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	a.router().ServeHTTP(w, req)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || !strings.Contains(w.Body.String(), `<summary class="disclosure">Technical details</summary>`) || !strings.Contains(w.Body.String(), `data-tone="warning"`) || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), ">Library</dd>") {
+		t.Fatal("Expected a capitalised discovery source in technical details")
 	}
 }
 
@@ -157,6 +160,27 @@ func TestDiagnosticSummary(t *testing.T) {
 			report := a.diagnose(context.Background(), c, tt.id)
 			if report.Title != tt.title || report.Tone != tt.tone || strings.Contains(fmt.Sprint(report), testAPIKey) {
 				t.Fatalf("Unexpected diagnostic summary for %s", tt.name)
+			}
+		})
+	}
+}
+
+func TestDiagnosticDiscoverySource(t *testing.T) {
+	for _, tt := range []struct {
+		name, source, want string
+		exists             bool
+	}{
+		{"Library", "library", "Library", true},
+		{"Manual", "manual", "Manual", true},
+		{"PlayHistory", "play history", "Play history", true},
+		{"RecentPlayHistory", "recent play history", "Recent play history", true},
+		{"CSVImport", "CSV import", "CSV import", true},
+		{"ExistingRecord", "", "Existing local record (source unknown)", true},
+		{"DirectAppID", "", "Direct App ID", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := diagnosticDiscoverySource(tt.source, tt.exists); got != tt.want {
+				t.Errorf("Discovery source = %q, want %q", got, tt.want)
 			}
 		})
 	}

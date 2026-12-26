@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type Diagnostic struct {
@@ -17,6 +18,18 @@ type Diagnostic struct {
 type DiagnosticReport struct {
 	Title, Message, Tone string
 	Details              []Diagnostic
+}
+
+func diagnosticDiscoverySource(source string, exists bool) string {
+	if !exists {
+		return "Direct App ID"
+	}
+	label := []rune(strings.TrimSpace(source))
+	if len(label) == 0 {
+		return "Existing local record (source unknown)"
+	}
+	label[0] = unicode.ToUpper(label[0])
+	return string(label)
 }
 
 func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticReport {
@@ -61,13 +74,7 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 	a.mu.Lock()
 	old, exists := a.db.Games[id]
 	a.mu.Unlock()
-	source := old.Discovery
-	if !exists {
-		source = "Direct App ID"
-	} else if source == "" {
-		source = "Existing local record (source unknown)"
-	}
-	add("Discovery source", source, true, true)
+	add("Discovery source", diagnosticDiscoverySource(old.Discovery, exists), true, true)
 	iconOK := validCachedIcon(filepath.Join(a.dir, "icons", id+".jpg"))
 	icon := "Not cached"
 	if iconOK {
