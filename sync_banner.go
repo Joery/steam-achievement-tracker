@@ -100,19 +100,10 @@ func (c SyncCounts) WithoutHint() string {
 }
 
 func (c SyncCounts) UnlockNote() string {
-	if c.WithAchievements == 0 {
+	if c.WithAchievements == 0 || c.ZeroUnlocks == 0 {
 		return ""
 	}
-	if c.WithAchievements == 1 {
-		if c.ZeroUnlocks == 1 {
-			return "No achievements unlocked yet in this game."
-		}
-		return "This game has unlocked achievements."
-	}
-	if c.ZeroUnlocks == 1 {
-		return fmt.Sprintf("1 of the %s games with achievements has no unlocks yet.", groupedNumber(c.WithAchievements))
-	}
-	return fmt.Sprintf("%s of the %s games with achievements have no unlocks yet.", groupedNumber(c.ZeroUnlocks), groupedNumber(c.WithAchievements))
+	return groupedNumber(c.ZeroUnlocks) + " not started"
 }
 
 type syncNote struct {

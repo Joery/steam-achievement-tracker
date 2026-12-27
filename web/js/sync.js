@@ -107,7 +107,8 @@
             }
             document.getElementById('sync-warnings').textContent = number.format(counts.warnings);
             document.getElementById('sync-errors').textContent = number.format(counts.errors);
-            document.getElementById('sync-notes').hidden = !counts.with_achievements && !banner.notes?.length;
+            document.getElementById('sync-notes').hidden = !banner.notes?.length;
+            document.getElementById('sync-zero').hidden = !banner.unlock_note;
             document.getElementById('sync-zero').textContent = banner.unlock_note;
             updateReasons(banner.notes || []);
         }

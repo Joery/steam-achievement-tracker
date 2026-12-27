@@ -253,9 +253,18 @@
     font-variant-numeric: tabular-nums;
 }
 
+.sync-achievement-count {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+}
+
 #sync-zero {
-    color: var(--sat-blue);
-    font-weight: 600;
+    color: var(--sat-muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
 }
 
 @media (max-width: 640px) {

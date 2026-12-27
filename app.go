@@ -117,7 +117,7 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		a.syncState.Message = credentialNotice
 		a.syncState.Warning = true
 	}
-	a.templates = template.Must(template.ParseFS(webFS, "web/*.html", "web/partials/*.html"))
+	a.templates = template.Must(template.New("sat").Funcs(template.FuncMap{"grouped": groupedNumber}).ParseFS(webFS, "web/*.html", "web/partials/*.html"))
 	return a, nil
 }
 

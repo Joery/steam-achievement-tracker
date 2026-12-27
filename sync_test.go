@@ -203,7 +203,7 @@ func TestSyncBannerStates(t *testing.T) {
 func TestSyncBreakdown(t *testing.T) {
 	state := SyncState{Running: true, SyncCounts: SyncCounts{Done: 680, Total: 1000, WithAchievements: 510, NoAchievements: 165, Warnings: 3, Errors: 2, PersonalUnavailable: 1, ZeroUnlocks: 120}}
 	b := state.Banner()
-	if b.Counts.Successful() != 675 || b.Counts.Warnings != 3 || b.Counts.Errors != 2 || b.UnlockNote != "120 of the 510 games with achievements have no unlocks yet." || len(b.Notes) != 3 {
+	if b.Counts.Successful() != 675 || b.Counts.Warnings != 3 || b.Counts.Errors != 2 || b.UnlockNote != "120 not started" || len(b.Notes) != 3 {
 		t.Fatal(b)
 	}
 	state.Running = false
@@ -262,5 +262,24 @@ func TestSyncIssueLinks(t *testing.T) {
 	a.settingsPage(w, httptest.NewRequest("GET", "/settings?test_id=2", nil), Session{})
 	if !strings.Contains(w.Body.String(), `value="2" placeholder="e.g. 730"`) {
 		t.Fatal("Test App ID was not filled in")
+	}
+}
+
+func TestNotStartedCount(t *testing.T) {
+	counts := SyncCounts{WithAchievements: 1165, ZeroUnlocks: 810, Total: 1165, Done: 1165}
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{TimeZone: "UTC"}
+	a.db.LastCounts = &counts
+	w := httptest.NewRecorder()
+	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
+	if !strings.Contains(w.Body.String(), `id="sync-good">1,165</span>`) || !strings.Contains(w.Body.String(), `<small id="sync-zero">810 not started</small>`) || counts.Successful() != 1165 {
+		t.Fatal("Expected a secondary count beside the main total")
+	}
+	counts.ZeroUnlocks = 0
+	if counts.UnlockNote() != "" {
+		t.Fatal("Expected empty note for zero games")
 	}
 }
