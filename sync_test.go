@@ -283,3 +283,85 @@ func TestNotStartedCount(t *testing.T) {
 		t.Fatal("Expected empty note for zero games")
 	}
 }
+
+func TestSyncNoteCounts(t *testing.T) {
+	var counts SyncCounts
+	for i := 1; i <= 10; i++ {
+		counts.record(fmt.Sprint(i), Game{StoreMissing: true, Warning: "Steam listing unavailable, awaiting confirmation"}, false)
+	}
+	counts.record("20", Game{Known: true, Warning: "Partial definitions"}, false)
+	counts.record("21", Game{Availability: unreleased}, false)
+	counts.record("22", Game{Availability: appUnavailable, StoreMissing: true}, false)
+	counts.record("23", Game{Known: true, GameTotal: 20}, true)
+	for i := 30; i < 36; i++ {
+		counts.record(fmt.Sprint(i), Game{}, true)
+	}
+	if counts.Done != 20 || counts.Warnings != 11 || counts.Errors != 7 || counts.NoAchievements != 2 || counts.Successful() != 2 {
+		t.Fatalf("Unexpected outcome totals: %+v", counts)
+	}
+	data, err := json.Marshal(counts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved SyncCounts
+	if err = json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Release pending for 1 game.",
+		"Steam Store listing unavailable for 1 app.",
+		"Awaiting a second Steam Store check for 10 apps.",
+		"Incomplete achievement data for 1 game.",
+		"Could not retrieve personal progress for 1 game.",
+		"Could not verify achievements for 6 games.",
+	}
+	for _, state := range []SyncState{{Running: true, SyncCounts: counts}, {LastCounts: &saved}} {
+		notes := state.Banner().Notes
+		if len(notes) != len(want) {
+			t.Fatalf("Expected %d notes, got %+v", len(want), notes)
+		}
+		for i, note := range notes {
+			if note.Text != want[i] {
+				t.Errorf("Got %q, want %q", note.Text, want[i])
+			}
+		}
+		if len(notes[2].Apps) != 7 || notes[2].More != "and 3 others" || len(notes[3].Apps) != 1 || notes[3].Apps[0].ID != "20" {
+			t.Fatal("Expected separate app lists and an accurate overflow count", notes)
+		}
+	}
+}
+
+func TestSavedSyncNotesBeforeStoreBreakdown(t *testing.T) {
+	var saved SyncCounts
+	if err := json.Unmarshal([]byte(`{"warnings":10,"errors":6,"warning_apps":[{"id":"211"}]}`), &saved); err != nil {
+		t.Fatal(err)
+	}
+	notes := saved.notes()
+	if len(notes) != 2 || notes[0].Text != "Incomplete achievement data for 10 games." || notes[0].Apps[0].ID != "211" || notes[1].Text != "Could not verify achievements for 6 games." {
+		t.Fatal("Expected original warning and error totals", notes)
+	}
+	if len((SyncCounts{}).notes()) != 0 {
+		t.Fatal("Expected no notes for zero counts")
+	}
+}
+
+func TestLargeSyncNoteCounts(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{TimeZone: "UTC"}
+	a.db.LastCounts = &SyncCounts{Total: 1001, Done: 1001, Warnings: 1000, Errors: 1}
+	w := httptest.NewRecorder()
+	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
+	for _, want := range []string{
+		`data-count="1000" aria-label="Warnings"`,
+		`id="sync-warnings" class="sync-warning">1,000</dd>`,
+		"Incomplete achievement data for 1,000 games.",
+		"Could not verify achievements for 1 game.",
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("Expected %q", want)
+		}
+	}
+}

@@ -15,8 +15,8 @@
             <div class="sync-track" aria-hidden="true"></div>
             <div class="sync-fill" role="group" aria-label="Library sync results">
                 <button type="button" class="sync-segment sync-success" data-hint data-count="{{$banner.Counts.Successful}}" aria-label="Successful" hidden></button>
-                <button type="button" class="sync-segment sync-warning" data-hint data-count="{{grouped $banner.Counts.Warnings}}" aria-label="Warnings" hidden></button>
-                <button type="button" class="sync-segment sync-error" data-hint data-count="{{grouped $banner.Counts.Errors}}" aria-label="Errors" hidden></button>
+                <button type="button" class="sync-segment sync-warning" data-hint data-count="{{$banner.Counts.Warnings}}" aria-label="Warnings" hidden></button>
+                <button type="button" class="sync-segment sync-error" data-hint data-count="{{$banner.Counts.Errors}}" aria-label="Errors" hidden></button>
             </div>
         </div>
         <div class="sync-footer">
@@ -41,11 +41,11 @@
                 </div>
                 <div>
                     <dt>Warnings</dt>
-                    <dd id="sync-warnings" class="sync-warning">{{$banner.Counts.Warnings}}</dd>
+                    <dd id="sync-warnings" class="sync-warning">{{grouped $banner.Counts.Warnings}}</dd>
                 </div>
                 <div>
                     <dt>Errors</dt>
-                    <dd id="sync-errors" class="sync-error">{{$banner.Counts.Errors}}</dd>
+                    <dd id="sync-errors" class="sync-error">{{grouped $banner.Counts.Errors}}</dd>
                 </div>
             </dl>
             <div class="sync-notes" id="sync-notes" {{if not $banner.Notes}}hidden{{end}}>

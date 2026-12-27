@@ -38,6 +38,8 @@ type SyncCounts struct {
 	MissingApps         syncExamples `json:"missing_apps,omitempty"`
 	ProgressErrors      syncExamples `json:"progress_errors,omitempty"`
 	SupportErrors       syncExamples `json:"support_errors,omitempty"`
+	PendingStoreApps    syncExamples `json:"pending_store_apps,omitempty"`
+	PendingStore        int          `json:"pending_store,omitempty"`
 	WarningApps         syncExamples `json:"warning_apps,omitempty"`
 	Unreleased          int          `json:"unreleased,omitempty"`
 	Unavailable         int          `json:"unavailable,omitempty"`
@@ -76,7 +78,12 @@ func (c *SyncCounts) record(id string, g Game, failed bool) {
 		c.NoAchievements++
 	case !g.Known || g.Warning != "":
 		c.Warnings++
-		c.WarningApps = c.WarningApps.include(id, g.Name)
+		if g.StoreMissing && !g.Known {
+			c.PendingStore++
+			c.PendingStoreApps = c.PendingStoreApps.include(id, g.Name)
+		} else {
+			c.WarningApps = c.WarningApps.include(id, g.Name)
+		}
 	case g.GameTotal == 0:
 		c.NoAchievements++
 	default:

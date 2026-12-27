@@ -114,11 +114,14 @@ type syncNote struct {
 
 func (c SyncCounts) notes() []syncNote {
 	var notes []syncNote
-	add := func(n int, text string, apps syncExamples) {
+	add := func(n int, reason, noun string, apps syncExamples) {
 		if n <= 0 {
 			return
 		}
-		note := syncNote{Text: text}
+		if n != 1 {
+			noun += "s"
+		}
+		note := syncNote{Text: reason + " for " + groupedNumber(n) + " " + noun + "."}
 		for _, app := range apps {
 			note.Apps = note.Apps.include(app.ID, app.Name)
 		}
@@ -130,19 +133,11 @@ func (c SyncCounts) notes() []syncNote {
 		}
 		notes = append(notes, note)
 	}
-	upcoming := gameCount(c.Unreleased, "") + " have not been released yet."
-	missing := "1 application is unavailable on Steam."
-	if c.Unreleased == 1 {
-		upcoming = "1 game has not been released yet."
-	}
-	if c.Unavailable > 1 {
-		missing = groupedNumber(c.Unavailable) + " applications are unavailable on Steam."
-	}
-	add(c.Unreleased, upcoming, c.UpcomingApps)
-	add(c.Unavailable, missing, c.MissingApps)
-	add(c.Warnings, "Incomplete data or unknown achievement support.", c.WarningApps)
-	add(c.PersonalUnavailable, "Steam did not return progress for "+gameCount(c.PersonalUnavailable, "")+".", c.ProgressErrors)
-	unknown := c.Errors - c.PersonalUnavailable
-	add(unknown, "Could not verify achievements for "+gameCount(unknown, "")+".", c.SupportErrors)
+	add(c.Unreleased, "Release pending", "game", c.UpcomingApps)
+	add(c.Unavailable, "Steam Store listing unavailable", "app", c.MissingApps)
+	add(c.PendingStore, "Awaiting a second Steam Store check", "app", c.PendingStoreApps)
+	add(c.Warnings-c.PendingStore, "Incomplete achievement data", "game", c.WarningApps)
+	add(c.PersonalUnavailable, "Could not retrieve personal progress", "game", c.ProgressErrors)
+	add(c.Errors-c.PersonalUnavailable, "Could not verify achievements", "game", c.SupportErrors)
 	return notes
 }
