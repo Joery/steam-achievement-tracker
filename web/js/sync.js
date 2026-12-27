@@ -57,6 +57,38 @@
             } catch (_) {}
         });
         showDetails();
+        let lastReasons;
+        function updateReasons(notes) {
+            const key = JSON.stringify(notes);
+            if (key === lastReasons)
+                return;
+            const fragment = document.createDocumentFragment();
+            for (const note of notes) {
+                const row = document.createElement('div');
+                row.className = 'sync-reason';
+                const text = document.createElement('div');
+                text.textContent = note.text;
+                row.append(text);
+                if (note.apps?.length) {
+                    const ids = document.createElement('div');
+                    ids.className = 'sync-ids';
+                    ids.append(document.getElementById('sync-note-icon').content.cloneNode(true), ' ');
+                    for (const [index, app] of note.apps.entries()) {
+                        const link = document.createElement('a');
+                        link.href = '/settings?test_id=' + encodeURIComponent(app.id) + '#diagnostics';
+                        link.dataset.tooltip = app.name;
+                        link.textContent = app.id;
+                        ids.append(index ? ', ' : '', link);
+                    }
+                    if (note.more)
+                        ids.append(' ' + note.more);
+                    row.append(ids);
+                }
+                fragment.append(row);
+            }
+            document.getElementById('sync-reasons').replaceChildren(fragment);
+            lastReasons = key;
+        }
         function updateDetails(banner) {
             const counts = banner.counts;
             toggle.hidden = !counts.total;
@@ -75,10 +107,9 @@
             }
             document.getElementById('sync-warnings').textContent = number.format(counts.warnings);
             document.getElementById('sync-errors').textContent = number.format(counts.errors);
-            document.getElementById('sync-notes').hidden = !counts.with_achievements && !counts.warnings && !counts.errors;
+            document.getElementById('sync-notes').hidden = !counts.with_achievements && !banner.notes?.length;
             document.getElementById('sync-zero').textContent = banner.unlock_note;
-            document.getElementById('sync-warning-note').hidden = !counts.warnings;
-            document.getElementById('sync-error-note').textContent = banner.error_note;
+            updateReasons(banner.notes || []);
         }
         async function poll() {
             try {

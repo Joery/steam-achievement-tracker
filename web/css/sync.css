@@ -239,6 +239,20 @@
     margin-top: 12px;
 }
 
+.sync-reason + .sync-reason {
+    margin-top: 8px;
+}
+
+.sync-ids {
+    line-height: 2;
+}
+
+.sync-ids a {
+    display: inline-block;
+    color: var(--sat-blue);
+    font-variant-numeric: tabular-nums;
+}
+
 #sync-zero {
     color: var(--sat-blue);
     font-weight: 600;

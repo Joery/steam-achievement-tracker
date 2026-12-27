@@ -411,7 +411,7 @@ func TestSteamAvailability(t *testing.T) {
 			}
 			if tt.want != "" {
 				var counts SyncCounts
-				counts.record(g, false)
+				counts.record("260", g, false)
 				if counts.Successful() != 1 || counts.NoAchievements != 1 || counts.Unreleased+counts.Unavailable != 1 || g.HasTotal() {
 					t.Fatal(counts, g)
 				}

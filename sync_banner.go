@@ -9,7 +9,7 @@ import (
 type SyncBanner struct {
 	WithoutHint string     `json:"without_hint"`
 	UnlockNote  string     `json:"unlock_note"`
-	ErrorNote   string     `json:"error_note"`
+	Notes       []syncNote `json:"notes"`
 	Title       string     `json:"title"`
 	Subtitle    string     `json:"subtitle"`
 	Percent     string     `json:"percent"`
@@ -52,7 +52,7 @@ func (s SyncState) Banner() SyncBanner {
 	}
 	c := b.Counts
 	b.WithoutHint = c.WithoutHint()
-	b.UnlockNote, b.ErrorNote = c.UnlockNote(), c.ErrorNote()
+	b.UnlockNote, b.Notes = c.UnlockNote(), c.notes()
 	if c.Total > 0 {
 		noun := "games"
 		if c.Total == 1 {
@@ -115,22 +115,43 @@ func (c SyncCounts) UnlockNote() string {
 	return fmt.Sprintf("%s of the %s games with achievements have no unlocks yet.", groupedNumber(c.ZeroUnlocks), groupedNumber(c.WithAchievements))
 }
 
-func (c SyncCounts) ErrorNote() string {
-	if c.Errors == 0 {
-		return ""
-	}
-	games := func(n int) string {
-		if n == 1 {
-			return "1 game"
+type syncNote struct {
+	Text string       `json:"text"`
+	Apps syncExamples `json:"apps"`
+	More string       `json:"more"`
+}
+
+func (c SyncCounts) notes() []syncNote {
+	var notes []syncNote
+	add := func(n int, text string, apps syncExamples) {
+		if n <= 0 {
+			return
 		}
-		return groupedNumber(n) + " games"
+		note := syncNote{Text: text}
+		for _, app := range apps {
+			note.Apps = note.Apps.include(app.ID, app.Name)
+		}
+		if left := n - len(note.Apps); len(note.Apps) > 0 && left > 0 {
+			note.More = "and " + groupedNumber(left) + " others"
+			if left == 1 {
+				note.More = "and 1 other"
+			}
+		}
+		notes = append(notes, note)
 	}
-	var parts []string
-	if n := c.PersonalUnavailable; n > 0 {
-		parts = append(parts, "Steam did not return progress for "+games(n)+".")
+	upcoming := gameCount(c.Unreleased, "") + " have not been released yet."
+	missing := "1 application is unavailable on Steam."
+	if c.Unreleased == 1 {
+		upcoming = "1 game has not been released yet."
 	}
-	if n := c.Errors - c.PersonalUnavailable; n > 0 {
-		parts = append(parts, "Could not verify achievements for "+games(n)+".")
+	if c.Unavailable > 1 {
+		missing = groupedNumber(c.Unavailable) + " applications are unavailable on Steam."
 	}
-	return strings.Join(parts, " ") + " Check Steam access in Settings."
+	add(c.Unreleased, upcoming, c.UpcomingApps)
+	add(c.Unavailable, missing, c.MissingApps)
+	add(c.Warnings, "Incomplete data or unknown achievement support.", c.WarningApps)
+	add(c.PersonalUnavailable, "Steam did not return progress for "+gameCount(c.PersonalUnavailable, "")+".", c.ProgressErrors)
+	unknown := c.Errors - c.PersonalUnavailable
+	add(unknown, "Could not verify achievements for "+gameCount(unknown, "")+".", c.SupportErrors)
+	return notes
 }

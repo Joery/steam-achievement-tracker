@@ -12,7 +12,11 @@ func (a *App) settingsPage(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
 	c := *a.config
 	a.mu.Unlock()
-	a.render(w, "login", FormPage{Title: "Settings", Settings: true, CSRF: s.CSRF, TimeZone: c.TimeZone, SteamName: c.SteamName, SteamID: c.SteamID, Version: version})
+	id := r.URL.Query().Get("test_id")
+	if !validAppID(id) {
+		id = ""
+	}
+	a.render(w, "login", FormPage{Title: "Settings", Settings: true, CSRF: s.CSRF, TestID: id, TimeZone: c.TimeZone, SteamName: c.SteamName, SteamID: c.SteamID, Version: version})
 }
 
 func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) {

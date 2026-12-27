@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -147,12 +148,12 @@ func TestCompactSyncSummary(t *testing.T) {
 func TestLibrarySyncCounts(t *testing.T) {
 	var counts SyncCounts
 	counts.Total = 6
-	counts.record(Game{Known: true, GameTotal: 57, MyTotal: 55}, false)
-	counts.record(Game{Known: true, GameTotal: 57}, false)
-	counts.record(Game{Known: true}, false)
-	counts.record(Game{}, false)
-	counts.record(Game{Known: true, Warning: "Partial data", GameTotal: 57}, false)
-	counts.record(Game{Known: true, GameTotal: 57, MyTotal: 55, Warning: "Previous warning"}, true)
+	counts.record("100", Game{Known: true, GameTotal: 57, MyTotal: 55}, false)
+	counts.record("101", Game{Known: true, GameTotal: 57}, false)
+	counts.record("102", Game{Known: true}, false)
+	counts.record("103", Game{}, false)
+	counts.record("104", Game{Known: true, Warning: "Partial data", GameTotal: 57}, false)
+	counts.record("105", Game{Known: true, GameTotal: 57, MyTotal: 55, Warning: "Previous warning"}, true)
 	if counts.Done != 6 || counts.Successful() != 3 || counts.NoAchievements != 1 || counts.ZeroUnlocks != 1 || counts.Warnings != 2 || counts.Errors != 1 {
 		t.Fatalf("Unexpected outcome counts: %+v", counts)
 	}
@@ -164,7 +165,7 @@ func TestLibrarySyncCounts(t *testing.T) {
 	a.syncState.SyncCounts = counts
 	a.completeLibrarySyncLocked("2026-01-01T00:00:00Z")
 	a.syncState = SyncState{Individual: true, Running: true}
-	a.syncState.record(Game{}, true)
+	a.syncState.record("106", Game{}, true)
 	if err := a.saveLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestLibrarySyncCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := restored.syncSnapshot()
-	if got.LastCounts == nil || *got.LastCounts != counts || got.LastSync != "2026-01-01T00:00:00Z" {
+	if got.LastCounts == nil || !reflect.DeepEqual(*got.LastCounts, counts) || got.LastSync != "2026-01-01T00:00:00Z" {
 		t.Fatalf("Last full sync did not survive an individual refresh and restart: %+v", got)
 	}
 }
@@ -190,7 +191,7 @@ func TestSyncBannerStates(t *testing.T) {
 	}
 	state.Individual = true
 	state.Message = "Syncing queued game Example"
-	if b := state.Banner(); !b.Previous || b.Counts != last || b.Title != state.Message || b.Percent != "" {
+	if b := state.Banner(); !b.Previous || !reflect.DeepEqual(b.Counts, last) || b.Title != state.Message || b.Percent != "" {
 		t.Fatal(b)
 	}
 	state = SyncState{LastCounts: &last, Warning: true, Message: "Library sync failed"}
@@ -202,7 +203,7 @@ func TestSyncBannerStates(t *testing.T) {
 func TestSyncBreakdown(t *testing.T) {
 	state := SyncState{Running: true, SyncCounts: SyncCounts{Done: 680, Total: 1000, WithAchievements: 510, NoAchievements: 165, Warnings: 3, Errors: 2, PersonalUnavailable: 1, ZeroUnlocks: 120}}
 	b := state.Banner()
-	if b.Counts.Successful() != 675 || b.Counts.Warnings != 3 || b.Counts.Errors != 2 || b.UnlockNote != "120 of the 510 games with achievements have no unlocks yet." || b.ErrorNote == "" {
+	if b.Counts.Successful() != 675 || b.Counts.Warnings != 3 || b.Counts.Errors != 2 || b.UnlockNote != "120 of the 510 games with achievements have no unlocks yet." || len(b.Notes) != 3 {
 		t.Fatal(b)
 	}
 	state.Running = false
@@ -225,5 +226,41 @@ func TestWithoutAchievementsHint(t *testing.T) {
 		if got := (SyncState{SyncCounts: tt.counts}).Banner().WithoutHint; got != tt.want || tt.counts.Successful() != 5 {
 			t.Fatalf("Unexpected breakdown %q for %+v", got, tt.counts)
 		}
+	}
+}
+
+func TestSyncIssueLinks(t *testing.T) {
+	var counts SyncCounts
+	for i, id := range []string{"66670", "9", "8", "7", "6", "5", "4", "3", "2"} {
+		counts.record(id, Game{Name: "Test <game>"}, true)
+		if i == 0 && counts.notes()[0].More != "" {
+			t.Fatal("Unexpected overflow")
+		}
+	}
+	note := counts.notes()[0]
+	if len(note.Apps) != 7 || note.More != "and 2 others" || note.Apps[0].ID != "2" || note.Apps[6].ID != "8" {
+		t.Fatal(note)
+	}
+	one := counts
+	one.Errors--
+	if one.notes()[0].More != "and 1 other" {
+		t.Fatal(one.notes())
+	}
+	counts.Total = counts.Done
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{TimeZone: "UTC"}
+	a.db.LastCounts = &counts
+	w := httptest.NewRecorder()
+	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
+	if strings.Count(w.Body.String(), `href="/settings?test_id=`) != 7 || !strings.Contains(w.Body.String(), `href="/settings?test_id=2#diagnostics" data-tooltip="Test &lt;game&gt;"`) {
+		t.Fatal("Expected seven safe diagnostic links")
+	}
+	w = httptest.NewRecorder()
+	a.settingsPage(w, httptest.NewRequest("GET", "/settings?test_id=2", nil), Session{})
+	if !strings.Contains(w.Body.String(), `value="2" placeholder="e.g. 730"`) {
+		t.Fatal("Test App ID was not filled in")
 	}
 }

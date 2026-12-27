@@ -251,7 +251,6 @@ func (a *App) runSync(c Config, only string) {
 			}
 			g = cur
 			if g.HasTotal() && g.GameTotal > 0 {
-				a.syncState.PersonalUnavailable++
 				if forbidden(e) {
 					denied++
 				} else {
@@ -289,7 +288,7 @@ func (a *App) runSync(c Config, only string) {
 		}
 		g.normalize()
 		a.db.Games[id] = g
-		a.syncState.record(g, e != nil)
+		a.syncState.record(id, g, e != nil)
 		if a.syncState.Done%20 == 0 {
 			if e := a.saveLocked(); e != nil {
 				log.Print("Checkpoint failed: ", e)
@@ -300,7 +299,7 @@ func (a *App) runSync(c Config, only string) {
 			a.queueIcon(id, false)
 		}
 		if only == "" && !successfulPersonal && denied >= 3 {
-			finish(fmt.Sprintf("Sync paused: Personal achievements denied for %d games, %d of %d processed. Test Steam access in Settings.", denied, a.syncSnapshot().Done, len(ids)), false, true)
+			finish(fmt.Sprintf("Sync paused: Personal achievements denied for %d games, %d of %d processed.", denied, a.syncSnapshot().Done, len(ids)), false, true)
 			return
 		}
 	}

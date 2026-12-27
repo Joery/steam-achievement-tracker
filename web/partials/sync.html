@@ -45,10 +45,23 @@
                     <dd id="sync-errors" class="sync-error">{{$banner.Counts.Errors}}</dd>
                 </div>
             </dl>
-            <div class="sync-notes" id="sync-notes" {{if not (or $banner.Counts.WithAchievements $banner.Counts.Warnings $banner.Counts.Errors)}}hidden{{end}}>
+            <div class="sync-notes" id="sync-notes" {{if not (or $banner.Counts.WithAchievements $banner.Notes)}}hidden{{end}}>
                 <div id="sync-zero">{{$banner.Counts.UnlockNote}}</div>
-                <div id="sync-warning-note" {{if not $banner.Counts.Warnings}}hidden{{end}}>Warnings indicate incomplete data or unknown achievement support.</div>
-                <div id="sync-error-note">{{$banner.Counts.ErrorNote}}</div>
+                <template id="sync-note-icon">{{template "icon" "steam"}}</template>
+                <div id="sync-reasons">
+                    {{range $banner.Notes}}
+                        <div class="sync-reason">
+                            <div>{{.Text}}</div>
+                            {{if .Apps}}
+                                <div class="sync-ids">
+                                    {{template "icon" "steam"}}
+                                    {{range $i, $app := .Apps}}{{if $i}}, {{end}}<a href="/settings?test_id={{$app.ID}}#diagnostics" data-tooltip="{{$app.Name}}">{{$app.ID}}</a>{{end}}
+                                    {{.More}}
+                                </div>
+                            {{end}}
+                        </div>
+                    {{end}}
+                </div>
             </div>
         </div>
     </section>
