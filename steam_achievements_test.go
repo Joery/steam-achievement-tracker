@@ -438,3 +438,79 @@ func TestAvailabilityClearsOnLiveProgress(t *testing.T) {
 		t.Fatal(g, err)
 	}
 }
+
+func TestStoreAvailabilityWithMultipleFallbackErrors(t *testing.T) {
+	const upcoming = `{"success":true,"data":{"name":"Example","steam_appid":101,"release_date":{"coming_soon":true}}}`
+	const missing = `{"success":false}`
+	history := Game{Discovery: "play history"}
+	confirmed := Game{Discovery: "play history", StoreMissing: true}
+	for _, tt := range []struct {
+		name, store     string
+		old             Game
+		change          string
+		want            string
+		pending, failed bool
+	}{
+		{"Upcoming", upcoming, Game{}, "", unreleased, false, false},
+		{"FirstCheck", missing, history, "", "", true, false},
+		{"SecondCheck", missing, confirmed, "", appUnavailable, false, false},
+		{"UnconfirmedStoreResponse", "{}", history, "", "", false, true},
+		{"ManualGame", missing, Game{Discovery: "manual"}, "", "", false, true},
+		{"DeniedSchema", upcoming, Game{}, "schema", "", false, true},
+		{"DeniedGlobal", upcoming, Game{}, "global", "", false, true},
+		{"DeniedPlayer", missing, confirmed, "player", "", false, true},
+		{"DeniedPrimary", upcoming, Game{}, "primary", "", false, true},
+		{"KnownAchievements", upcoming, Game{Known: true, GameTotal: 10, MyTotal: 2}, "", "", false, true},
+		{"BatchAchievements", upcoming, Game{}, "batch", "", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/IPlayerService/GetGameAchievements/v1/":
+					if tt.change == "primary" {
+						w.WriteHeader(http.StatusForbidden)
+					}
+					fmt.Fprint(w, `{"response":{}}`)
+				case "/ISteamUserStats/GetSchemaForGame/v2/":
+					w.WriteHeader(http.StatusForbidden)
+					if tt.change == "schema" {
+						fmt.Fprint(w, `{"error":"Access denied"}`)
+						return
+					}
+					fmt.Fprint(w, `{"game": {}}`)
+				case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+					w.WriteHeader(http.StatusForbidden)
+					if tt.change == "global" {
+						fmt.Fprint(w, "Access denied")
+						return
+					}
+					fmt.Fprint(w, `{}`)
+				case "/ISteamUserStats/GetPlayerAchievements/v1/":
+					w.WriteHeader(http.StatusForbidden)
+					if tt.change == "player" {
+						fmt.Fprint(w, `{"playerstats":{"error":"Invalid key","success":false}}`)
+						return
+					}
+					fmt.Fprint(w, `{"playerstats":{"error":"Profile is not public","success":false}}`)
+				case "/api/appdetails":
+					fmt.Fprintf(w, `{"101":%s}`, tt.store)
+				default:
+					t.Error("Unexpected request", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			s := &SteamClient{base: server.URL, storeBase: server.URL, client: server.Client()}
+			var hint *AchievementProgress
+			if tt.change == "batch" {
+				hint = &AchievementProgress{Total: 10}
+			}
+			g, err := s.achievementStats(context.Background(), Config{}, "101", tt.old, hint)
+			if (err != nil) != tt.failed || g.Availability != tt.want || (g.Warning != "") != tt.pending || g.GameTotal != tt.old.GameTotal || g.MyTotal != tt.old.MyTotal {
+				t.Fatalf("Unexpected outcome: %+v, %v", g, err)
+			}
+			if tt.pending && !g.StoreMissing || tt.want != "" && g.HasTotal() {
+				t.Fatal("Expected an unconfirmed achievement total and matching Store evidence", g)
+			}
+		})
+	}
+}

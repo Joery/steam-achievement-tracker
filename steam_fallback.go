@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -43,6 +47,60 @@ type globalResponse struct {
 
 var errNoSchema = errors.New("Game schema missing")
 var errNoGlobal = errors.New("Global achievement list missing")
+
+type fallbackFailure struct {
+	player, schema, global error
+}
+
+func (f *fallbackFailure) Unwrap() []error {
+	var causes []error
+	for _, cause := range []error{f.player, f.schema, f.global} {
+		if cause != nil {
+			causes = append(causes, cause)
+		}
+	}
+	return causes
+}
+
+func (f *fallbackFailure) Error() string {
+	return errors.Join(f.player, f.schema, f.global).Error()
+}
+
+func playerErrorIs(err error, status int, message string) bool {
+	se, ok := err.(*steamError)
+	if !ok || se.Code != status || se.Path != "/ISteamUserStats/GetPlayerAchievements/v1/" {
+		return false
+	}
+	var reply playerResponse
+	return json.Unmarshal([]byte(se.Detail), &reply) == nil && !reply.Stats.Success &&
+		len(reply.Stats.Achievements) == 0 && strings.EqualFold(reply.Stats.Error, message)
+}
+
+func emptyForbidden(err error, path, body string) bool {
+	se, ok := err.(*steamError)
+	if !ok || se.Code != http.StatusForbidden || se.Path != path {
+		return false
+	}
+	var compact bytes.Buffer
+	return json.Compact(&compact, []byte(se.Detail)) == nil && compact.String() == body
+}
+
+func (f *fallbackFailure) emptyGlobal() bool {
+	return emptyForbidden(f.global, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", "{}")
+}
+
+func privateProfileFallback(err error) bool {
+	if f, ok := err.(*fallbackFailure); ok {
+		if !f.emptyGlobal() {
+			return false
+		}
+		if f.schema != nil && !emptyForbidden(f.schema, "/ISteamUserStats/GetSchemaForGame/v2/", `{"game":{}}`) {
+			return false
+		}
+		err = f.player
+	}
+	return playerErrorIs(err, http.StatusForbidden, "Profile is not public")
+}
 
 func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id string, old Game) (Game, error) {
 	var global globalResponse
@@ -108,7 +166,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 			old.TotalKnown = true
 		}
 		if len(all) == 0 && (!absentDefinitions(se) || !absentDefinitions(ge)) {
-			return old, errors.Join(pe, se, ge)
+			return old, &fallbackFailure{player: pe, schema: se, global: ge}
 		}
 		return old, pe
 	}

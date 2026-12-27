@@ -102,10 +102,7 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 		!old.canConfirmEmpty() {
 		return result
 	}
-	var se *steamError
-	privateFallback := errors.As(fallback, &se) && fallback == se && se.Code == 403 &&
-		se.Path == "/ISteamUserStats/GetPlayerAchievements/v1/" && strings.Contains(strings.ToLower(se.Detail), "profile is not public")
-	if !absentDefinitions(fallback) && !privateFallback {
+	if !absentDefinitions(fallback) && !privateProfileFallback(fallback) {
 		return result
 	}
 	switch {
