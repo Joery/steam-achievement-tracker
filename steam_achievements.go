@@ -34,6 +34,11 @@ func absentDefinitions(err error) bool {
 		(errors.As(err, &se) && se.Code == http.StatusNotFound)
 }
 
+func (g Game) canConfirmEmpty() bool {
+	return g.GameTotal == 0 && g.MyTotal == 0 && g.LastAchievement == "" && g.LastCompleted == "" &&
+		g.FirstAchievement == "" && !g.EverCompleted && len(g.Sets) == 0
+}
+
 func (s *SteamClient) achievementStats(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, error) {
 	result := s.checkAchievements(ctx, c, id, old, progress)
 	return result.Game, result.err
@@ -57,7 +62,7 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 		if fallback == nil && g.MyTotal == 0 && ((progress != nil && progress.Unlocked > 0) || old.MyTotal > 0) {
 			g, fallback = prior, errors.New("Zero would contradict known unlocks")
 		}
-		if fallback == nil && g.GameTotal == 0 && (prior.GameTotal > 0 || old.LastAchievement != "" || (progress != nil && progress.Total > 0) || old.EverCompleted || len(old.Sets) > 0) {
+		if fallback == nil && g.GameTotal == 0 && (!prior.canConfirmEmpty() || (progress != nil && progress.Total > 0)) {
 			g, fallback = prior, errors.New("Empty schema would contradict known achievements")
 		}
 	}
@@ -94,7 +99,7 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 		result.Name = info.Name
 	}
 	if !absentDefinitions(primary) || (progress != nil && progress.Total > 0) ||
-		old.MyTotal > 0 || old.LastAchievement != "" || old.EverCompleted || len(old.Sets) > 0 {
+		!old.canConfirmEmpty() {
 		return result
 	}
 	var se *steamError

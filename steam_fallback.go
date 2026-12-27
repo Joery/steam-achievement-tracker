@@ -52,7 +52,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 	if se == nil && schema.Game != nil && !placeholderName(schema.Game.Name, id) && !old.NameOverride && placeholderName(old.Name, id) {
 		old.Name = schema.Game.Name
 	}
-	if se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0 && old.GameTotal == 0 && !old.Tracked && !old.HasStats {
+	if se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0 && old.canConfirmEmpty() && (schema.Game.Stats.Achievements != nil || !old.Tracked && !old.HasStats) {
 		old.Known = true
 		old.GameTotal = 0
 		old.MyTotal = 0
@@ -85,7 +85,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 	} else if se == nil {
 		se = errNoSchema
 	}
-	if len(all) == 0 && se == nil && old.GameTotal == 0 && !old.Tracked && ge == nil {
+	if len(all) == 0 && se == nil && old.canConfirmEmpty() && ge == nil {
 		old.Known = true
 		old.GameTotal = 0
 		old.MyTotal = 0

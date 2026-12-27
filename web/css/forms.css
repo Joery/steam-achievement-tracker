@@ -66,6 +66,11 @@
     font-size: 14px;
 }
 
+.diag-summary[data-tone="info"] {
+    background: var(--bs-info-bg-subtle);
+    color: var(--bs-info-text-emphasis);
+}
+
 .diag-summary[data-tone="warning"] {
     background: var(--sat-amber-bg);
     color: var(--sat-amber);

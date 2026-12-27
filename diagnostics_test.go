@@ -37,7 +37,7 @@ func TestReadOnlyDiagnostics(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
 	w := httptest.NewRecorder()
 	a.router().ServeHTTP(w, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || !strings.Contains(w.Body.String(), `<summary class="disclosure">Technical details</summary>`) || !strings.Contains(w.Body.String(), `data-tone="warning"`) || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Diagnostics") || !strings.Contains(w.Body.String(), "Fallback") || !strings.Contains(w.Body.String(), `<summary class="disclosure">Technical details</summary>`) || !strings.Contains(w.Body.String(), `data-tone="error"`) || strings.Contains(w.Body.String(), a.config.APIKey) || !reflect.DeepEqual(before, a.db.Games["123"]) || len(a.db.Games) != 1 {
 		t.Fatalf("Diagnostics: %d %s", w.Code, w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), ">Existing</dd>") || !strings.Contains(w.Body.String(), ">Not listed</dd>") {
@@ -120,7 +120,7 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	}
 	fail.Store(true)
 	report = a.diagnose(context.Background(), c, "101")
-	if report.Tone != "warning" || report.Title != "Achievement data unavailable" {
+	if report.Tone != "error" || report.Title != "Steam access denied" {
 		t.Fatal(report)
 	}
 	if metadataCalls.Load() != 0 {
@@ -218,5 +218,51 @@ func TestDiagnosticErrorDetails(t *testing.T) {
 		if row.Result != tt.label || row.Detail == "" || strings.Contains(row.Detail, testAPIKey) || strings.Contains(row.Detail, "76561198000000000") || strings.Contains(row.Detail, "<b>") {
 			t.Fatalf("Unexpected diagnostic for %q", tt.label)
 		}
+	}
+}
+
+func TestDiagnosticAchievementAvailability(t *testing.T) {
+	for _, tt := range []struct {
+		name, schema, store, title string
+		game                       Game
+	}{
+		{"NoAchievements", `{"game":{"gameName":"Game","availableGameStats":{"achievements":[]}}}`, "", "No achievements", Game{Tracked: true}},
+		{"EmptyStoreRecord", `{}`, `{"success":false}`, "Achievements unavailable", Game{}},
+		{"Historical", `{}`, `{"success":false}`, "Application unavailable", Game{Discovery: "play history", StoreMissing: true}},
+		{"Unreleased", `{}`, `{"success":true,"data":{"name":"Game","release_date":{"coming_soon":true}}}`, "Game not released yet", Game{}},
+		{"SavedCounts", `{"game":{"availableGameStats":{"achievements":[]}}}`, "", "Achievements unavailable", Game{Known: true, Tracked: true, GameTotal: 1, MyTotal: 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/ISteamUser/GetPlayerSummaries/v2/":
+					fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Example"}]}}`)
+				case "/IPlayerService/GetOwnedGames/v1/":
+					fmt.Fprint(w, `{"response":{"game_count":1,"games":[{"appid":101,"name":"Game","has_community_visible_stats":true}]}}`)
+				case "/IPlayerService/GetGameAchievements/v1/":
+					fmt.Fprint(w, `{"response":{}}`)
+				case "/ISteamUserStats/GetSchemaForGame/v2/":
+					fmt.Fprint(w, tt.schema)
+				case "/api/appdetails":
+					if tt.store == "" {
+						w.WriteHeader(404)
+						return
+					}
+					fmt.Fprintf(w, `{"101":%s}`, tt.store)
+				default:
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			a, err := newApp(context.Background(), t.TempDir(), &SteamClient{base: server.URL, storeBase: server.URL, client: server.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.db.Games["101"] = tt.game
+			report := a.diagnose(context.Background(), Config{SteamID: "76561198000000000", APIKey: testAPIKey}, "")
+			if report.Title != tt.title || !reflect.DeepEqual(a.db.Games["101"], tt.game) {
+				t.Fatalf("Expected %q, got %+v", tt.title, report)
+			}
+		})
 	}
 }

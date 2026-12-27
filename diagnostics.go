@@ -89,9 +89,9 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 	add := func(name, value string, ok, optional bool) {
 		report.Details = append(report.Details, Diagnostic{Name: name, Result: safeDetail(value, c.APIKey), OK: ok, Optional: optional})
 	}
-  failure := func(name string, err error) {
-    report.Details = append(report.Details, diagnosticFailure(name, err, c.APIKey))
-  }
+	failure := func(name string, err error) {
+		report.Details = append(report.Details, diagnosticFailure(name, err, c.APIKey))
+	}
 	if c.APIKey == "" {
 		add("Steam connection", credentialNotice, false, false)
 		return finish("error", "Steam API key required", credentialNotice)
@@ -105,6 +105,18 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 	owned, err := a.steam.owned(ctx, c)
 	if err != nil {
 		failure("Library", err)
+		if validAppID(id) {
+			a.mu.Lock()
+			game, exists := a.db.Games[id]
+			a.mu.Unlock()
+			if placeholderName(game.Name, id) {
+				game.Name = "App " + id
+			}
+			add("Test game", game.Name, true, false)
+			add("Test App ID", id, true, false)
+			add("Discovery source", diagnosticDiscoverySource(game.Discovery, exists), true, true)
+			add("In Steam library", "Unknown", false, true)
+		}
 		return finish("error", "Library unavailable", "Check that your API key has access to this account.")
 	}
 	add("Library", groupedNumber(len(owned))+" games", true, false)
@@ -136,15 +148,17 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 			break
 		}
 	}
-	if placeholderName(old.Name, id) {
-		old.Name = "App " + id
-		if !old.NameOverride {
-			if title, err := a.steam.gameName(ctx, c, id); err == nil {
-				old.Name = title
-			}
-		}
+	batch, _ := a.steam.achievementProgress(ctx, c, []string{id})
+	var hint *AchievementProgress
+	if p, ok := batch[id]; ok {
+		hint = &p
 	}
-	add("Test game", old.Name, true, false)
+	check := a.steam.checkAchievements(ctx, c, id, old, hint)
+	game := check.Game
+	if placeholderName(game.Name, id) {
+		game.Name = "App " + id
+	}
+	add("Test game", game.Name, true, false)
 	add("Test App ID", id, true, false)
 	add("Discovery source", diagnosticDiscoverySource(old.Discovery, exists), true, true)
 	add("In Steam library", listed, true, false)
@@ -157,30 +171,32 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 		icon += " · Last refresh failed: " + old.IconError
 	}
 	add("Game icon", icon, iconOK && old.IconError == "", true)
-	old.HasStats, old.Tracked = true, true
-	batch, _ := a.steam.achievementProgress(ctx, c, []string{id})
-	var hint *AchievementProgress
-	if p, ok := batch[id]; ok {
-		hint = &p
-	}
-	game, primaryErr := a.steam.modernAchievementStats(ctx, c, id, old, hint)
-	primary := primaryErr == nil && game.Known && game.GameTotal > 0
+	primary := check.primaryErr == nil
 	if primary {
 		add("Primary provider", "Available", true, false)
 		add("Fallback", "Skipped", false, true)
 	} else {
-		failure("Primary provider", primaryErr)
-		fallback, fallbackErr := a.steam.fallbackAchievementStats(ctx, c, id, old)
-		if fallbackErr == nil && fallback.MyTotal == 0 && ((hint != nil && hint.Unlocked > 0) || (old.HasUnlocked() && old.MyTotal > 0)) {
-			fallbackErr = fmt.Errorf("Zero would contradict known unlocks")
+		failure("Primary provider", check.primaryErr)
+		if check.fallbackErr != nil {
+			failure("Fallback", check.fallbackErr)
+		} else {
+			add("Fallback", "Available", true, false)
 		}
-		if fallbackErr != nil || !fallback.Known || fallback.GameTotal <= 0 {
-			failure("Fallback", fallbackErr)
-			add("Personal progress", "Unavailable", false, false)
-			return finish("warning", "Achievement data unavailable", "The library is accessible. Try a played game with achievements and check Steam access.")
+	}
+	switch {
+	case game.Availability == unreleased:
+		return finish("info", "Game not released yet", "Achievements are not yet available.")
+	case game.Availability == appUnavailable:
+		return finish("info", "Application unavailable", "Steam does not currently provide achievements for this app.")
+	case check.err != nil || !game.Known:
+		add("Personal progress", "Unavailable", false, false)
+		if forbidden(check.primaryErr) && forbidden(check.fallbackErr) {
+			return finish("error", "Steam access denied", "Steam denied access to achievements for this game.")
 		}
-		game = fallback
-		add("Fallback", "Available", true, false)
+		return finish("warning", "Achievements unavailable", "Could not verify achievements for this game.")
+	case game.GameTotal == 0:
+		add("Achievements", "None", true, false)
+		return finish("success", "No achievements", "This game does not have achievements.")
 	}
 	add("Personal progress", fmt.Sprintf("%d / %d", game.MyTotal, game.GameTotal), true, false)
 	dates := "No dated unlock returned"

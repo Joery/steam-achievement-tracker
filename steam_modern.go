@@ -57,7 +57,7 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		return old, e
 	}
 	if len(schema.Achievements) == 0 {
-		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && !old.Tracked && !old.HasStats && old.GameTotal == 0 && old.MyTotal == 0 && old.LastAchievement == "" && !old.EverCompleted && len(old.Sets) == 0 {
+		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && old.canConfirmEmpty() {
 			old.Known, old.UnlockedKnown, old.TotalKnown = true, false, false
 			old.LastChecked = timestamp(time.Now())
 			old.Error, old.Warning = "", ""
