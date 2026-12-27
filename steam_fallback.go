@@ -50,6 +50,7 @@ var errNoGlobal = errors.New("Global achievement list missing")
 
 type fallbackFailure struct {
 	player, schema, global error
+	emptySchema            bool
 }
 
 func (f *fallbackFailure) Unwrap() []error {
@@ -102,6 +103,17 @@ func privateProfileFallback(err error) bool {
 	return playerErrorIs(err, http.StatusForbidden, "Profile is not public")
 }
 
+func (g Game) withoutAchievements() Game {
+	g.Known = true
+	g.GameTotal, g.MyTotal = 0, 0
+	g.Error, g.Warning = "", ""
+	g.LastChecked = timestamp(time.Now())
+	g.LegacySteamComplete = nil
+	g.SetsStale = false
+	g.normalize()
+	return g
+}
+
 func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id string, old Game) (Game, error) {
 	var global globalResponse
 	var schema schemaResponse
@@ -111,17 +123,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 		old.Name = schema.Game.Name
 	}
 	if se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0 && old.canConfirmEmpty() && (schema.Game.Stats.Achievements != nil || !old.Tracked && !old.HasStats) {
-		old.Known = true
-		old.GameTotal = 0
-		old.MyTotal = 0
-		old.LastAchievement = ""
-		old.Error = ""
-		old.Warning = ""
-		old.LastChecked = timestamp(time.Now())
-		old.LegacySteamComplete = nil
-		old.SetsStale = len(old.Sets) > 0
-		old.normalize()
-		return old, nil
+		return old.withoutAchievements(), nil
 	}
 	ge := s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global)
 	all := map[string]bool{}
@@ -144,17 +146,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 		se = errNoSchema
 	}
 	if len(all) == 0 && se == nil && old.canConfirmEmpty() && ge == nil {
-		old.Known = true
-		old.GameTotal = 0
-		old.MyTotal = 0
-		old.LastAchievement = ""
-		old.Error = ""
-		old.Warning = ""
-		old.LastChecked = timestamp(time.Now())
-		old.LegacySteamComplete = nil
-		old.SetsStale = len(old.Sets) > 0
-		old.normalize()
-		return old, nil
+		return old.withoutAchievements(), nil
 	}
 	pe := s.get(ctx, "/ISteamUserStats/GetPlayerAchievements/v1/", url.Values{"key": {c.APIKey}, "steamid": {c.SteamID}, "appid": {id}, "l": {"english"}}, &player)
 	if pe != nil || !player.Stats.Success {
@@ -166,7 +158,10 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 			old.TotalKnown = true
 		}
 		if len(all) == 0 && (!absentDefinitions(se) || !absentDefinitions(ge)) {
-			return old, &fallbackFailure{player: pe, schema: se, global: ge}
+			return old, &fallbackFailure{
+				player: pe, schema: se, global: ge,
+				emptySchema: se == nil && schema.Game != nil && len(schema.Game.Stats.Achievements) == 0,
+			}
 		}
 		return old, pe
 	}

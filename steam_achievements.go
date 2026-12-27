@@ -59,6 +59,11 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 			prior.GameTotal, prior.TotalKnown = g.GameTotal, true
 		}
 		g, fallback = s.fallbackAchievementStats(ctx, c, id, prior)
+		if f, ok := fallback.(*fallbackFailure); ok && f.emptySchema && f.emptyGlobal() &&
+			absentDefinitions(primary) && prior.canConfirmEmpty() &&
+			playerErrorIs(f.player, http.StatusBadRequest, "Requested app has no stats") {
+			g, fallback = g.withoutAchievements(), nil
+		}
 		if fallback == nil && g.MyTotal == 0 && ((progress != nil && progress.Unlocked > 0) || old.MyTotal > 0) {
 			g, fallback = prior, errors.New("Zero would contradict known unlocks")
 		}
@@ -106,7 +111,7 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 		return result
 	}
 	switch {
-	case info.Release.Upcoming:
+	case info.Release.Upcoming != nil && *info.Release.Upcoming:
 		result.Availability = unreleased
 	case info.Missing && historical:
 		result.StoreMissing = true
@@ -120,6 +125,10 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 		}
 		result.Availability = appUnavailable
 	default:
+		if f, ok := fallback.(*fallbackFailure); ok && f.emptySchema && !old.Tracked && info.releasedWithoutAchievements() {
+			result.Game = result.Game.withoutAchievements()
+			result.err, result.fallbackErr = nil, nil
+		}
 		return result
 	}
 	result.Known, result.TotalKnown, result.UnlockedKnown = false, false, false

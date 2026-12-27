@@ -514,3 +514,112 @@ func TestStoreAvailabilityWithMultipleFallbackErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestEmptySchemaWithCommunityStats(t *testing.T) {
+	const game = `"type":"game","name":"Example","steam_appid":101,"release_date":{"coming_soon":false}`
+	const listing = `{"success":true,"data":{` + game + `,"categories":[{"id":2},{"id":29}]}}`
+	normal := Game{Name: "Example", Known: true, HasStats: true, Playtime: 1, Error: "Previous error"}
+	for _, tt := range []struct {
+		name, player, store, change string
+		old                         Game
+		wantZero                    bool
+	}{
+		{"NoStats", "none", "", "", normal, true},
+		{"NewGame", "none", "", "", Game{Name: "Example", HasStats: true, Playtime: 1}, true},
+		{"PrivateWithStoreEvidence", "private", listing, "", normal, true},
+		{"PrivateWithoutStoreEvidence", "private", "", "", normal, false},
+		{"PrivateWithMissingCategories", "private", `{"success":true,"data":{` + game + `}}`, "", normal, false},
+		{"AchievementCategory", "private", `{"success":true,"data":{` + game + `,"categories":[{"id":22}]}}`, "", normal, false},
+		{"StoreHasAchievements", "private", `{"success":true,"data":{` + game + `,"categories":[{"id":2}],"achievements":{"total":3}}}`, "", normal, false},
+		{"NoReleaseState", "private", `{"success":true,"data":{"type":"game","name":"Example","steam_appid":101,"categories":[{"id":2}]}}`, "", normal, false},
+		{"WrongApp", "private", strings.Replace(listing, "101", "102", 1), "", normal, false},
+		{"TrackedPrivateGame", "private", listing, "", Game{HasStats: true, Tracked: true}, false},
+		{"PrivateWithNoSchema", "private", listing, "missing", normal, false},
+		{"DeniedProfile", "invalid", listing, "", normal, false},
+		{"DeniedGlobal", "none", listing, "global", normal, false},
+		{"DeniedPrimary", "none", listing, "primary", normal, false},
+		{"PositiveBatch", "none", listing, "batch", normal, false},
+		{"PositivePrivateBatch", "private", listing, "batch", normal, false},
+		{"PositiveSchema", "none", listing, "definitions", normal, false},
+		{"SavedUnlocks", "none", listing, "", Game{HasStats: true, Known: true, GameTotal: 2, MyTotal: 1}, false},
+		{"SavedDate", "none", listing, "", Game{HasStats: true, LastAchievement: "2026-01-01T00:00:00Z"}, false},
+		{"SavedSets", "private", listing, "", Game{HasStats: true, Sets: []AchievementSet{{Total: 3}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/ISteamUser/GetPlayerSummaries/v2/":
+					fmt.Fprint(w, `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Example"}]}}`)
+				case "/IPlayerService/GetOwnedGames/v1/":
+					fmt.Fprint(w, `{"response":{"game_count":1,"games":[{"appid":101,"name":"Example","has_community_visible_stats":true,"playtime_forever":1}]}}`)
+				case "/IPlayerService/GetAchievementsProgress/v1/":
+					fmt.Fprint(w, `{"response":{"achievement_progress":[]}}`)
+				case "/IPlayerService/GetGameAchievements/v1/":
+					if tt.change == "primary" {
+						w.WriteHeader(http.StatusForbidden)
+					}
+					fmt.Fprint(w, `{"response":{}}`)
+				case "/ISteamUserStats/GetSchemaForGame/v2/":
+					switch tt.change {
+					case "missing":
+						fmt.Fprint(w, `{}`)
+					case "definitions":
+						fmt.Fprint(w, `{"game":{"availableGameStats":{"achievements":[{"name":"a"}]}}}`)
+					default:
+						fmt.Fprint(w, `{"game":{"gameName":"Example"}}`)
+					}
+				case "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/":
+					w.WriteHeader(http.StatusForbidden)
+					if tt.change == "global" {
+						fmt.Fprint(w, "Access denied")
+						return
+					}
+					fmt.Fprint(w, `{}`)
+				case "/ISteamUserStats/GetPlayerAchievements/v1/":
+					switch tt.player {
+					case "none":
+						w.WriteHeader(http.StatusBadRequest)
+						fmt.Fprint(w, `{"playerstats":{"error":"Requested app has no stats","success":false}}`)
+					case "private":
+						w.WriteHeader(http.StatusForbidden)
+						fmt.Fprint(w, `{"playerstats":{"error":"Profile is not public","success":false}}`)
+					default:
+						w.WriteHeader(http.StatusForbidden)
+						fmt.Fprint(w, `{"playerstats":{"error":"Invalid key","success":false}}`)
+					}
+				case "/api/appdetails":
+					if tt.store == "" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					fmt.Fprintf(w, `{"101":%s}`, tt.store)
+				default:
+					t.Error("Unexpected request", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			s := &SteamClient{base: server.URL, storeBase: server.URL, client: server.Client()}
+			var hint *AchievementProgress
+			if tt.change == "batch" {
+				hint = &AchievementProgress{Total: 10}
+			}
+			g, err := s.achievementStats(context.Background(), Config{}, "101", tt.old, hint)
+			if tt.wantZero {
+				if err != nil || !g.Known || g.GameTotal != 0 || g.MyTotal != 0 || g.Error != "" || g.Warning != "" || g.LastChecked == "" {
+					t.Fatalf("Expected verified zero, got %+v, %v", g, err)
+				}
+				a, err := newApp(context.Background(), t.TempDir(), s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.db.Games["101"] = tt.old
+				report := a.diagnose(context.Background(), Config{SteamID: "76561198000000000", APIKey: testAPIKey}, "101")
+				if report.Title != "No achievements" || a.db.Games["101"].Error != tt.old.Error {
+					t.Fatalf("Expected read-only diagnostics to confirm zero, got %+v", report)
+				}
+			} else if err == nil || g.GameTotal < tt.old.GameTotal || g.MyTotal != tt.old.MyTotal || g.LastAchievement != tt.old.LastAchievement || len(g.Sets) != len(tt.old.Sets) {
+				t.Fatalf("Expected an error with preserved history, got %+v, %v", g, err)
+			}
+		})
+	}
+}

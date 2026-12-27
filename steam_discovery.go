@@ -119,16 +119,39 @@ type storeInfo struct {
 	Name    string `json:"name"`
 	AppID   uint32 `json:"steam_appid"`
 	Release struct {
-		Upcoming bool `json:"coming_soon"`
+		Upcoming *bool `json:"coming_soon"`
 	} `json:"release_date"`
+	Type       string `json:"type"`
+	Categories []struct {
+		ID int `json:"id"`
+	} `json:"categories"`
+	Achievements *struct {
+		Total *int `json:"total"`
+	} `json:"achievements"`
 	Missing bool `json:"-"`
+}
+
+func (info storeInfo) releasedWithoutAchievements() bool {
+	const steamAchievements = 22
+	if info.Type != "game" || info.AppID == 0 || info.Release.Upcoming == nil || *info.Release.Upcoming || len(info.Categories) == 0 {
+		return false
+	}
+	if a := info.Achievements; a != nil && (a.Total == nil || *a.Total != 0) {
+		return false
+	}
+	for _, category := range info.Categories {
+		if category.ID <= 0 || category.ID == steamAchievements {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *SteamClient) storeDetails(ctx context.Context, id string) (storeInfo, bool) {
 	if s.storeBase == "" || !validAppID(id) || ctx.Err() != nil || s.pace(ctx) != nil {
 		return storeInfo{}, false
 	}
-	query := url.Values{"appids": {id}, "l": {"english"}, "filters": {"basic,release_date"}}
+	query := url.Values{"appids": {id}, "l": {"english"}, "filters": {"basic,release_date,categories,achievements"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.storeBase+"/api/appdetails?"+query.Encode(), nil)
 	if err != nil {
 		return storeInfo{}, false
