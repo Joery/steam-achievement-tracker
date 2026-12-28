@@ -5,6 +5,7 @@ import (
 	"log"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -37,7 +38,12 @@ func (s SyncState) ProgressText() string {
 	return fmt.Sprintf("%d / %d (%d%%)", s.Done, s.Total, 100*s.Done/s.Total)
 }
 
-func (s SyncState) UnknownCount() int { return s.PersonalUnavailable + s.SupportUnknown }
+func (a *App) restoreSyncSummary() {
+	message := a.db.LastSummary
+	a.syncState.Message = message
+	a.syncState.Warning = strings.Contains(message, "errors") || strings.Contains(message, "warnings") ||
+		strings.Contains(message, "failed") || strings.Contains(message, "paused")
+}
 
 func (a *App) startSync(id string) bool {
 	a.mu.Lock()

@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -94,12 +93,14 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		g.normalize()
 		if validAppID(id) {
 			path := filepath.Join(dir, "icons", id+".jpg")
-			if _, err := os.Stat(path); err == nil && !validCachedIcon(path) {
-				_ = os.Remove(path)
-				g.IconAttempt, g.IconError = "", ""
-			}
-			if !validCachedIcon(path) && g.IconError == "" {
-				g.IconAttempt = ""
+			if !validCachedIcon(path) {
+				if _, err := os.Stat(path); err == nil {
+					_ = os.Remove(path)
+					g.IconError = ""
+				}
+				if g.IconError == "" {
+					g.IconAttempt = ""
+				}
 			}
 		}
 		a.db.Games[id] = g
@@ -111,8 +112,7 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 		}
 	}
 	cleanupData(dir, a.db.Games, dbExists)
-	a.syncState.Message = a.db.LastSummary
-	a.syncState.Warning = strings.Contains(a.db.LastSummary, "errors") || strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
+	a.restoreSyncSummary()
 	if a.config != nil && a.config.APIKey == "" {
 		a.syncState.Message = credentialNotice
 		a.syncState.Warning = true

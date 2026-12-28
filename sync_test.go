@@ -140,9 +140,6 @@ func TestCompactSyncSummary(t *testing.T) {
 	if a.db.LastSummary != want || a.syncState.Message != want || a.syncSnapshot().FullSummary != want {
 		t.Fatal("Saved sync summary was not normalized")
 	}
-	if got := (SyncState{SyncCounts: SyncCounts{PersonalUnavailable: 1}, SupportUnknown: 2}).UnknownCount(); got != 3 {
-		t.Fatal(got)
-	}
 }
 
 func TestLibrarySyncCounts(t *testing.T) {

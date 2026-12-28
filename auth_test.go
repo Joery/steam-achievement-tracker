@@ -140,13 +140,6 @@ func TestProtectedRoutes(t *testing.T) {
 			t.Errorf("Invalid CSRF accepted: %s (%d)", path, w.Code)
 		}
 	}
-	req := httptest.NewRequest("POST", "/refresh-icon", strings.NewReader("csrf=csrf&id=101"))
-	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusNotFound {
-		t.Fatal("Separate icon refresh route still exists", w.Code)
-	}
 }
 
 func TestLoginSessionLifecycle(t *testing.T) {

@@ -87,8 +87,7 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 	}
 	a.config = &c
 	if recovering {
-		a.syncState.Message = a.db.LastSummary
-		a.syncState.Warning = strings.Contains(a.db.LastSummary, "errors") || strings.Contains(a.db.LastSummary, "warnings") || strings.Contains(a.db.LastSummary, "failed") || strings.Contains(a.db.LastSummary, "paused")
+		a.restoreSyncSummary()
 	}
 	a.syncRetryAt = time.Time{}
 	if changed {

@@ -56,7 +56,11 @@ type Dashboard struct {
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request, s Session) {
 	a.mu.Lock()
 	c := *a.config
-	db := Database{Version: databaseSchema, Games: map[string]Game{}, LastSync: a.db.LastSync, AccountCreated: a.db.AccountCreated, AvatarHash: a.db.AvatarHash}
+	db := Database{
+		Games:          make(map[string]Game, len(a.db.Games)),
+		AccountCreated: a.db.AccountCreated,
+		AvatarHash:     a.db.AvatarHash,
+	}
 	for id, g := range a.db.Games {
 		db.Games[id] = g
 	}

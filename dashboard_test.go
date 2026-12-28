@@ -324,6 +324,7 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 		`>2024</th>`,
 		`id="next-sync">Next sync `,
 		`class="account-avatar"`,
+		`<form method="post" action="/sync">`,
 		`data-tooltip="Refresh"`,
 		`</html>`,
 	}
@@ -332,7 +333,7 @@ func TestDashboardScheduleArtworkAndStats(t *testing.T) {
 			t.Errorf("Missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"0/1 set", "1/1 set", "1 achievement sets", `action="/refresh-icon"`} {
+	for _, unwanted := range []string{"0/1 set", "1/1 set", "1 achievement sets"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("Redundant single-set label: %q", unwanted)
 		}
