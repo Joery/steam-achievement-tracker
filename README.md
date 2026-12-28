@@ -18,13 +18,13 @@ Self-hosted Steam Achievement Tracker (SAT) written in Go and deployable with Do
 
 ### Installation
 Download [compose.yaml](compose.yaml) or clone the repository:
-```
+```sh
 git clone https://github.com/Joery/steam-achievement-tracker.git
 cd steam-achievement-tracker
 ```
 
 Start SAT:
-```
+```sh
 docker compose up -d
 ```
 
@@ -34,14 +34,14 @@ Open `http://localhost:8080` and complete the initial setup.
 By default, SAT is accessible on `127.0.0.1:8080` on the Docker host. Configure your reverse proxy to provide access over HTTPS.
 
 If you are not using a reverse proxy and want to access SAT from another device on your network, change the port mapping in `compose.yaml` to:
-```
+```yaml
 ports:
   - "8080:8080"
 ```
 
 ### Updating
 Pull the latest image and recreate the container:
-```
+```sh
 docker compose pull
 docker compose up -d
 ```
@@ -53,7 +53,7 @@ Use `latest` for the latest stable release, or specify a version tag to stay on 
 ## Development
 
 ### Build your own Docker image
-```
+```sh
 git clone https://github.com/Joery/steam-achievement-tracker.git
 cd steam-achievement-tracker
 docker compose -f compose-dev.yaml up -d --build
@@ -62,12 +62,12 @@ docker compose -f compose-dev.yaml up -d --build
 ### Run locally with Go
 Use the Go version specified in `go.mod`.
 
-```
+```sh
 go run . -data ./data -listen 127.0.0.1:8080
 ```
 
 ### Testing
-```
+```sh
 go test -race -count=1 -v -cover ./...
 go vet ./...
 ```

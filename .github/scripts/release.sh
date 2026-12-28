@@ -7,6 +7,7 @@ if [[ ! "$version" =~ ^${core}(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || (( ${#v
     echo 'Use a release tag such as 1.0.0 or 1.0.0-beta.1' >&2
     exit 1
 fi
+
 case "$PRERELEASE" in
     true) channel=beta ;;
     false)
@@ -18,5 +19,6 @@ case "$PRERELEASE" in
         ;;
     *) echo 'Invalid prerelease flag' >&2; exit 1 ;;
 esac
+
 image="ghcr.io/${GITHUB_REPOSITORY,,}"
 printf 'image=%s\nversion=%s\nchannel=%s\n' "$image" "$version" "$channel" >> "$GITHUB_OUTPUT"
