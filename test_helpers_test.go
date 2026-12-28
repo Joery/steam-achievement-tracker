@@ -17,7 +17,6 @@ import (
 )
 
 const testAPIKey = "0123456789abcdef0123456789abcdef"
-
 const testPassword = "SAT-test-password-2026"
 
 func testCookie(t *testing.T, w *httptest.ResponseRecorder, name string) *http.Cookie {

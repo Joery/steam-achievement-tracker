@@ -1,8 +1,6 @@
 package main
 
-import (
-	"time"
-)
+import "time"
 
 func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 

@@ -170,7 +170,7 @@ func TestSyncClockAtMidnight(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, tz)
-	for _, tt := range []struct {
+	tests := []struct {
 		offset time.Duration
 		want   string
 	}{
@@ -178,7 +178,8 @@ func TestSyncClockAtMidnight(t *testing.T) {
 		{0, "00:00"},
 		{8*time.Hour + time.Second, "08:00"},
 		{24 * time.Hour, "02/01/2026 00:00"},
-	} {
+	}
+	for _, tt := range tests {
 		if got := syncClock(now.Add(tt.offset).UTC(), now, tz); got != tt.want {
 			t.Errorf("Offset %s gave %q, want %q", tt.offset, got, tt.want)
 		}

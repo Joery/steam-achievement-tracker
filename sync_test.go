@@ -214,7 +214,7 @@ func TestSyncBreakdown(t *testing.T) {
 }
 
 func TestWithoutAchievementsHint(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		counts SyncCounts
 		want   string
 	}{
@@ -222,7 +222,8 @@ func TestWithoutAchievementsHint(t *testing.T) {
 		{SyncCounts{NoAchievements: 5, Unreleased: 1}, "Includes 1 unreleased game"},
 		{SyncCounts{NoAchievements: 5, Unavailable: 2}, "Includes 2 unavailable games"},
 		{SyncCounts{NoAchievements: 5, Unreleased: 1, Unavailable: 1}, "Includes 1 unreleased game and 1 unavailable game"},
-	} {
+	}
+	for _, tt := range tests {
 		if got := (SyncState{SyncCounts: tt.counts}).Banner().WithoutHint; got != tt.want || tt.counts.Successful() != 5 {
 			t.Fatalf("Unexpected breakdown %q for %+v", got, tt.counts)
 		}
@@ -354,12 +355,13 @@ func TestLargeSyncNoteCounts(t *testing.T) {
 	a.db.LastCounts = &SyncCounts{Total: 1001, Done: 1001, Warnings: 1000, Errors: 1}
 	w := httptest.NewRecorder()
 	a.dashboard(w, httptest.NewRequest("GET", "/", nil), Session{})
-	for _, want := range []string{
+	expectedNotes := []string{
 		`data-count="1000" aria-label="Warnings"`,
 		`id="sync-warnings" class="sync-warning">1,000</dd>`,
 		"Incomplete achievement data for 1,000 games.",
 		"Could not verify achievements for 1 game.",
-	} {
+	}
+	for _, want := range expectedNotes {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("Expected %q", want)
 		}

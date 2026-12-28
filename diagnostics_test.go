@@ -95,11 +95,14 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 	if report.Tone != "success" || report.Title != "Connected to Steam" {
 		t.Fatal(report)
 	}
-	for _, item := range []struct{ name, want string }{
+	expectedDetails := []struct {
+		name, want string
+	}{
 		{"Test game", "Example"},
 		{"Test App ID", "101"},
 		{"In Steam library", "Yes"},
-	} {
+	}
+	for _, item := range expectedDetails {
 		found := false
 		for _, d := range report.Details {
 			if d.Name == item.name && d.Result == item.want {
@@ -135,7 +138,7 @@ func TestDiagnosticsDoNotUseStaleCountsOrUnneededFallback(t *testing.T) {
 }
 
 func TestDiagnosticSummary(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		name, id, title, tone string
 		account, library      bool
 	}{
@@ -143,7 +146,8 @@ func TestDiagnosticSummary(t *testing.T) {
 		{"PrivateLibrary", "101", "Library unavailable", "error", true, false},
 		{"NoGame", "", "Library accessible", "warning", true, true},
 		{"Fallback", "101", "Connected using fallback", "warning", true, true},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -184,7 +188,7 @@ func TestDiagnosticSummary(t *testing.T) {
 }
 
 func TestDiagnosticDiscoverySource(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		name, source, want string
 		exists             bool
 	}{
@@ -195,7 +199,8 @@ func TestDiagnosticDiscoverySource(t *testing.T) {
 		{"CSVImport", "CSV import", "CSV import", true},
 		{"ExistingRecord", "", "Existing local record (source unknown)", true},
 		{"DirectAppID", "", "Direct App ID", false},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := diagnosticDiscoverySource(tt.source, tt.exists); got != tt.want {
 				t.Errorf("Discovery source = %q, want %q", got, tt.want)
@@ -205,7 +210,7 @@ func TestDiagnosticDiscoverySource(t *testing.T) {
 }
 
 func TestDiagnosticErrorDetails(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		err   error
 		label string
 	}{
@@ -213,7 +218,8 @@ func TestDiagnosticErrorDetails(t *testing.T) {
 		{&steamError{Code: 403, Path: "/ISteamUserStats/GetPlayerAchievements/v1/", Detail: `{"playerstats":{"error":"Profile is not public","success":false}}`}, "Profile is not public"},
 		{&steamError{Code: 429, Detail: "Key " + testAPIKey}, "Rate limit reached"},
 		{&steamError{Code: 500, Detail: "<b>Failure</b> 76561198000000000"}, "Steam service unavailable"},
-	} {
+	}
+	for _, tt := range tests {
 		row := diagnosticFailure("Provider", tt.err, testAPIKey)
 		if row.Result != tt.label || row.Detail == "" || strings.Contains(row.Detail, testAPIKey) || strings.Contains(row.Detail, "76561198000000000") || strings.Contains(row.Detail, "<b>") {
 			t.Fatalf("Unexpected diagnostic for %q", tt.label)
@@ -222,7 +228,7 @@ func TestDiagnosticErrorDetails(t *testing.T) {
 }
 
 func TestDiagnosticAchievementAvailability(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		name, schema, store, title string
 		game                       Game
 	}{
@@ -231,7 +237,8 @@ func TestDiagnosticAchievementAvailability(t *testing.T) {
 		{"Historical", `{}`, `{"success":false}`, "Application unavailable", Game{Discovery: "play history", StoreMissing: true}},
 		{"Unreleased", `{}`, `{"success":true,"data":{"name":"Game","release_date":{"coming_soon":true}}}`, "Game not released yet", Game{}},
 		{"SavedCounts", `{"game":{"availableGameStats":{"achievements":[]}}}`, "", "Achievements unavailable", Game{Known: true, Tracked: true, GameTotal: 1, MyTotal: 1}},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {

@@ -88,7 +88,6 @@ func forbidden(e error) bool {
 }
 
 var htmlTags = regexp.MustCompile(`<[^>]*>`)
-
 var secretPattern = regexp.MustCompile(`(?i)[a-f0-9]{32,}|(?:https?://[^\s]+)|(?:[0-9]{17})`)
 
 func safeDetail(raw, key string) string {

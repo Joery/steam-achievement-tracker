@@ -394,11 +394,12 @@ func TestInterfaceCopyAndArtwork(t *testing.T) {
 		}
 	}
 	notice := get("/?view=hidden&message=Game+name+saved+%3Ctest%3E", true)
-	for _, want := range []string{
+	noticeContent := []string{
 		`id="dashboard-message" role="status"`,
 		`Game name saved &lt;test&gt;`,
 		`id="dismiss-message" aria-label="Dismiss message"`,
-	} {
+	}
+	for _, want := range noticeContent {
 		if !strings.Contains(notice, want) {
 			t.Errorf("Missing dashboard feedback: %q", want)
 		}
@@ -475,7 +476,7 @@ func TestSuggestionMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct {
+	tests := []struct {
 		name     string
 		game     Game
 		want     []string
@@ -486,7 +487,8 @@ func TestSuggestionMetadata(t *testing.T) {
 		{"Unavailable", Game{TotalKnown: true, GameTotal: 57}, []string{"? / 57", "Personal achievement data unavailable"}, false},
 		{"UnknownTotal", Game{}, []string{"Steam App ID"}, false},
 		{"NoAchievements", Game{Known: true}, []string{"Steam App ID"}, false},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out strings.Builder
 			row := GameRow{Game: tt.game, ID: "2483190", Percentage: tt.game.Percent()}

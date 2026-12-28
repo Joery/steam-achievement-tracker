@@ -22,7 +22,7 @@ func TestReleaseVersionComparison(t *testing.T) {
 		{"1.0.0", "1.0.0-beta.1", true},
 		{"1.0.0-beta.1", "1.0.0", false},
 		{"1.1.0-beta.1", "1.0.0", true},
-		{"1.0.0-"+strings.Repeat("x", 123), "0.0.0", false},
+		{"1.0.0-" + strings.Repeat("x", 123), "0.0.0", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.candidate+"_vs_"+tt.current, func(t *testing.T) {

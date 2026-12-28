@@ -363,7 +363,7 @@ func TestAchievementProviderFallback(t *testing.T) {
 }
 
 func TestSteamAvailability(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		name, listing   string
 		old             Game
 		code            int
@@ -377,7 +377,8 @@ func TestSteamAvailability(t *testing.T) {
 		{"MissingField", `{}`, Game{Discovery: "play history", StoreMissing: true}, 403, "", false, true},
 		{"Authentication", `{"success":false}`, Game{Discovery: "play history", StoreMissing: true}, 401, "", false, true},
 		{"PreserveHistory", `{"success":false}`, Game{Discovery: "play history", StoreMissing: true, Known: true, GameTotal: 2, MyTotal: 2, LastAchievement: "2026-01-01"}, 403, "", false, true},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -444,7 +445,7 @@ func TestStoreAvailabilityWithMultipleFallbackErrors(t *testing.T) {
 	const missing = `{"success":false}`
 	history := Game{Discovery: "play history"}
 	confirmed := Game{Discovery: "play history", StoreMissing: true}
-	for _, tt := range []struct {
+	tests := []struct {
 		name, store     string
 		old             Game
 		change          string
@@ -462,7 +463,8 @@ func TestStoreAvailabilityWithMultipleFallbackErrors(t *testing.T) {
 		{"DeniedPrimary", upcoming, Game{}, "primary", "", false, true},
 		{"KnownAchievements", upcoming, Game{Known: true, GameTotal: 10, MyTotal: 2}, "", "", false, true},
 		{"BatchAchievements", upcoming, Game{}, "batch", "", false, true},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -519,7 +521,7 @@ func TestEmptySchemaWithCommunityStats(t *testing.T) {
 	const game = `"type":"game","name":"Example","steam_appid":101,"release_date":{"coming_soon":false}`
 	const listing = `{"success":true,"data":{` + game + `,"categories":[{"id":2},{"id":29}]}}`
 	normal := Game{Name: "Example", Known: true, HasStats: true, Playtime: 1, Error: "Previous error"}
-	for _, tt := range []struct {
+	tests := []struct {
 		name, player, store, change string
 		old                         Game
 		wantZero                    bool
@@ -544,7 +546,8 @@ func TestEmptySchemaWithCommunityStats(t *testing.T) {
 		{"SavedUnlocks", "none", listing, "", Game{HasStats: true, Known: true, GameTotal: 2, MyTotal: 1}, false},
 		{"SavedDate", "none", listing, "", Game{HasStats: true, LastAchievement: "2026-01-01T00:00:00Z"}, false},
 		{"SavedSets", "private", listing, "", Game{HasStats: true, Sets: []AchievementSet{{Total: 3}}}, false},
-	} {
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {

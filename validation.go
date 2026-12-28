@@ -1,8 +1,6 @@
 package main
 
-import (
-	"strings"
-)
+import "strings"
 
 func validAppID(id string) bool {
 	if len(id) == 0 || len(id) > 10 || id[0] == '0' {

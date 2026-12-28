@@ -1,8 +1,6 @@
 package main
 
-import (
-	"time"
-)
+import "time"
 
 const syncRetryDelay = 15 * time.Minute
 

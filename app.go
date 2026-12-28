@@ -121,4 +121,8 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	return a, nil
 }
 
-func (a *App) configured() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.config != nil }
+func (a *App) configured() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.config != nil
+}
