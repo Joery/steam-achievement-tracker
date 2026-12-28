@@ -19,10 +19,11 @@
             const view = viewName(filter);
             const params = new URLSearchParams(location.search);
             if (changed) {
-                if (view === 'all')
+                if (view === 'all') {
                     params.delete('view');
-                else
+                } else {
                     params.set('view', view);
+                }
             }
             if (changed || params.has('message')) {
                 params.delete('message');
@@ -46,14 +47,17 @@
                 if (matches) {
                     const status = hidden ? 'Hidden' : row.dataset.status;
                     counts.set(status, (counts.get(status) || 0) + 1);
-                    if (!hidden)
+                    if (!hidden) {
                         counts.set('all', (counts.get('all') || 0) + 1);
+                    }
                 }
                 row.hidden = !visible;
-                if (inTab)
+                if (inTab) {
                     tabTotal++;
-                if (visible)
+                }
+                if (visible) {
                     n++;
+                }
             }
             document.getElementById('visible-count').textContent = `${n} of ${tabTotal} games`;
             document.getElementById('no-games').hidden = n !== 0;
@@ -72,9 +76,9 @@
         }));
         document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => {
             const key = button.dataset.sort;
-            if (key === sortKey)
+            if (key === sortKey) {
                 direction *= -1;
-            else {
+            } else {
                 sortKey = key;
                 direction = ['my', 'total', 'percent', 'date'].includes(key) ? -1 : 1;
             }

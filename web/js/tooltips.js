@@ -7,13 +7,15 @@
     let timer;
     function hide() {
         clearTimeout(timer);
-        if (!active)
+        if (!active) {
             return;
+        }
         const ids = (active.getAttribute('aria-describedby') || '').split(' ').filter(id => id && id !== tip.id);
-        if (ids.length)
+        if (ids.length) {
             active.setAttribute('aria-describedby', ids.join(' '));
-        else
+        } else {
             active.removeAttribute('aria-describedby');
+        }
         observer.disconnect();
         active = null;
         tip.remove();
@@ -27,8 +29,9 @@
         tip.style.top = Math.max(8, above >= 8 ? above : below) + 'px';
     }
     function show(target) {
-        if (!target?.dataset.tooltip)
+        if (!target?.dataset.tooltip) {
             return;
+        }
         hide();
         active = target;
         tip.textContent = target.dataset.tooltip;
@@ -40,8 +43,9 @@
     }
     const trigger = event => event.target.closest('[data-tooltip]');
     document.addEventListener('pointerover', event => {
-        if (event.pointerType !== 'mouse')
+        if (event.pointerType !== 'mouse') {
             return;
+        }
         const target = trigger(event);
         if (event.target === tip || target === active) {
             clearTimeout(timer);
@@ -56,24 +60,28 @@
         }
     });
     document.addEventListener('focusin', event => {
-        if (event.target.matches(':focus-visible'))
+        if (event.target.matches(':focus-visible')) {
             show(trigger(event));
+        }
     });
     document.addEventListener('focusout', event => {
-        if (trigger(event) === active)
+        if (trigger(event) === active) {
             hide();
+        }
     });
     document.addEventListener('pointerdown', event => {
-        if (event.target !== tip && trigger(event) !== active)
+        if (event.target !== tip && trigger(event) !== active) {
             hide();
+        }
     }, true);
     document.addEventListener('click', event => {
         const target = trigger(event);
         if (target?.hasAttribute('data-hint')) {
-            if (active === target && event.detail && event.pointerType !== 'mouse')
+            if (active === target && event.detail && event.pointerType !== 'mouse') {
                 hide();
-            else
+            } else {
                 show(target);
+            }
         } else if (event.target !== tip) {
             hide();
         }
@@ -88,8 +96,9 @@
     document.addEventListener('scroll', hide, true);
     window.addEventListener('resize', hide);
     const observer = new MutationObserver(() => {
-        if (!active)
+        if (!active) {
             return;
+        }
         if (!active.getClientRects().length || !active.dataset.tooltip) {
             hide();
         } else {

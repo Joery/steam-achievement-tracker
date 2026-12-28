@@ -11,7 +11,7 @@
             </div>
             <strong id="sync-percent">{{$banner.Percent}}</strong>
         </div>
-        <div id="sync-progress" data-preparing="{{$banner.Preparing}}" data-animate="{{and .Sync.Running (not .Sync.Individual)}}" data-total="{{$banner.Counts.Total}}" data-done="{{$banner.Counts.Done}}" {{if not (or $banner.Preparing $banner.Counts.Total)}}hidden{{end}}>
+        <div id="sync-progress" data-preparing="{{$banner.Preparing}}" data-animate="{{and .Sync.Running (not .Sync.Individual)}}" data-total="{{$banner.Counts.Total}}" data-done="{{$banner.Counts.Done}}"{{if not (or $banner.Preparing $banner.Counts.Total)}} hidden{{end}}>
             <div class="sync-track" aria-hidden="true"></div>
             <div class="sync-fill" role="group" aria-label="Library sync results">
                 <button type="button" class="sync-segment sync-success" data-hint data-count="{{$banner.Counts.Successful}}" aria-label="Successful" hidden></button>
@@ -24,7 +24,7 @@
                 <span id="last-sync">Last sync {{.Sync.LastLabel}}</span>
                 <span id="next-sync">Next sync {{.Sync.NextLabel}}</span>
             </div>
-            <button type="button" class="disclosure" id="sync-toggle" aria-controls="sync-details" aria-expanded="false" {{if not $banner.Counts.Total}}hidden{{end}}>Sync details</button>
+            <button type="button" class="disclosure" id="sync-toggle" aria-controls="sync-details" aria-expanded="false"{{if not $banner.Counts.Total}} hidden{{end}}>Sync details</button>
         </div>
         <div class="sync-breakdown" id="sync-details" hidden>
             <dl>
@@ -48,7 +48,7 @@
                     <dd id="sync-errors" class="sync-error">{{grouped $banner.Counts.Errors}}</dd>
                 </div>
             </dl>
-            <div class="sync-notes" id="sync-notes" {{if not $banner.Notes}}hidden{{end}}>
+            <div class="sync-notes" id="sync-notes"{{if not $banner.Notes}} hidden{{end}}>
                 <template id="sync-note-icon">{{template "icon" "steam"}}</template>
                 <div id="sync-reasons">
                     {{range $banner.Notes}}

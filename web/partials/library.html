@@ -42,7 +42,7 @@
                 </thead>
                 <tbody>
                     {{range .AllRows}}
-                        <tr {{if .Hidden}}hidden{{end}} data-hidden="{{.Hidden}}" data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.SortDate}}">
+                        <tr{{if .Hidden}} hidden{{end}} data-hidden="{{.Hidden}}" data-name="{{.Name}}" data-id="{{.ID}}" data-my="{{.MyTotal}}" data-total="{{.GameTotal}}" data-percent="{{.Percentage}}" data-status="{{.StatusLabel}}" data-date="{{.SortDate}}">
                             <td>
                                 <div class="game-cell">
                                     {{if .HasIcon}}
@@ -110,7 +110,7 @@
                     {{end}}
                 </tbody>
             </table>
-            <div class="empty-state" id="no-games" {{if .Rows}}hidden{{end}}>
+            <div class="empty-state" id="no-games"{{if .Rows}} hidden{{end}}>
                 <strong>No tracked games match this view.</strong>
                 <p>Sync, import a CSV, or add a game manually.</p>
             </div>

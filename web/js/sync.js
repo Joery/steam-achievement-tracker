@@ -17,8 +17,9 @@
             for (const segment of segments) {
                 const count = Number(segment.dataset.count);
                 segment.hidden = !count;
-                if (!count)
+                if (!count) {
                     continue;
+                }
                 visible++;
                 segment.style.flexGrow = String(count);
                 const label = segment.getAttribute('aria-label');
@@ -60,8 +61,9 @@
         let lastReasons;
         function updateReasons(notes) {
             const key = JSON.stringify(notes);
-            if (key === lastReasons)
+            if (key === lastReasons) {
                 return;
+            }
             const fragment = document.createDocumentFragment();
             for (const note of notes) {
                 const row = document.createElement('div');
@@ -80,8 +82,9 @@
                         link.textContent = app.id;
                         ids.append(index ? ', ' : '', link);
                     }
-                    if (note.more)
+                    if (note.more) {
                         ids.append(' ' + note.more);
+                    }
                     row.append(ids);
                 }
                 fragment.append(row);
@@ -115,18 +118,21 @@
         async function poll() {
             try {
                 const response = await fetch('/api/sync', { cache: 'no-store', credentials: 'same-origin' });
-                if (response.redirected)
+                if (response.redirected) {
                     return;
-                if (!response.ok)
+                }
+                if (!response.ok) {
                     throw Error('Sync status unavailable');
+                }
                 const status = await response.json();
                 sync.dataset.running = String(status.running);
                 document.getElementById('sync-button').disabled = status.running;
                 const banner = status.banner;
                 sync.dataset.tone = banner.tone;
                 const message = document.getElementById('sync-message');
-                if (message.textContent !== banner.title)
+                if (message.textContent !== banner.title) {
                     message.textContent = banner.title;
+                }
                 document.getElementById('sync-count').textContent = banner.subtitle;
                 document.getElementById('sync-percent').textContent = banner.percent;
                 updateBar(status);

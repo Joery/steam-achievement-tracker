@@ -8,8 +8,9 @@
     root.dataset.bsTheme = preference || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
     const themeToggle = document.getElementById('theme-toggle');
     function updateThemeLabel() {
-        if (!themeToggle)
+        if (!themeToggle) {
             return;
+        }
         const label = root.dataset.bsTheme === 'dark' ? 'Light mode' : 'Dark mode';
         themeToggle.dataset.tooltip = label;
         themeToggle.setAttribute('aria-label', label);

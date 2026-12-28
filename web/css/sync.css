@@ -48,7 +48,8 @@
         box-shadow: 0 0 0 0 currentColor;
     }
 
-    80%, to {
+    80%,
+    to {
         box-shadow: 0 0 0 7px transparent;
     }
 }

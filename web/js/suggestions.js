@@ -1,8 +1,9 @@
 'use strict';
 (() => {
     const search = document.getElementById('suggestion-search');
-    if (!search)
+    if (!search) {
         return;
+    }
     const list = document.querySelector('.suggestions');
     const groups = [...list.querySelectorAll('.suggestion-group')].map(group => ({
         group,
@@ -19,10 +20,12 @@
             let count = 0;
             for (const { row, text } of rows) {
                 const matches = text.includes(query);
-                if (row.hidden === matches)
+                if (row.hidden === matches) {
                     row.hidden = !matches;
-                if (matches)
+                }
+                if (matches) {
                     count++;
+                }
             }
             counter.textContent = String(count);
             total += count;
@@ -37,6 +40,7 @@
         search.value = '';
         filterSuggestions();
     });
-    if (search.value)
+    if (search.value) {
         filterSuggestions();
+    }
 })();
