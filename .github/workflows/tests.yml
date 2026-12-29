@@ -43,6 +43,13 @@ jobs:
         run: |
           docker compose -f compose.yaml config --quiet
           docker compose -f compose-dev.yaml config --quiet
+      - name: Check shell scripts
+        shell: bash
+        run: |
+          for file in .github/scripts/*.sh; do
+            bash -n "$file"
+          done
+          shellcheck .github/scripts/*.sh
       - name: Run tests
         run: go test -race -count=1 -v -cover ./...
       - name: Run examination
