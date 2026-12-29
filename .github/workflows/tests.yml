@@ -33,6 +33,12 @@ jobs:
             echo '::error::Go formatting differs'
             exit 1
           fi
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          for file in web/js/*.js; do
+            node --check "$file"
+          done
       - name: Run tests
         run: go test -race -count=1 -v -cover ./...
       - name: Run examination
