@@ -299,3 +299,35 @@ func TestSettingsPasswordChange(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupAndLoginRedirects(t *testing.T) {
+	a, h, cookie := newRouteTestApp(t)
+	tests := []struct {
+		name, method, path, location string
+		configured, signedIn         bool
+	}{
+		{"LoginBeforeSetup", "GET", "/login", "/setup", false, false},
+		{"SubmitBeforeSetup", "POST", "/login", "/setup", false, false},
+		{"SetupAfterConfiguration", "GET", "/setup", "/", true, false},
+		{"RepeatSetup", "POST", "/setup", "/", true, false},
+		{"AlreadySignedIn", "GET", "/login", "/", true, true},
+	}
+	config := a.config
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a.config = config
+			if !tt.configured {
+				a.config = nil
+			}
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			if tt.signedIn {
+				req.AddCookie(cookie)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusSeeOther || w.Header().Get("Location") != tt.location {
+				t.Fatalf("Expected redirect to %s, got %d %q", tt.location, w.Code, w.Header().Get("Location"))
+			}
+		})
+	}
+}

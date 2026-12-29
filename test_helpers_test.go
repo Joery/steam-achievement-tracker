@@ -146,3 +146,18 @@ func credentialFixture(t *testing.T, dir string, legacy bool) Config {
 	}
 	return c
 }
+
+func newRouteTestApp(t *testing.T) (*App, http.Handler, *http.Cookie) {
+	t.Helper()
+	transport := testTransport(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("Unexpected request to %s", r.URL.Path)
+		return testResponse(r, http.StatusBadRequest, nil), nil
+	})
+	a, err := newApp(context.Background(), t.TempDir(), &SteamClient{client: &http.Client{Transport: transport}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.config = &Config{SteamID: "76561198000000000", TimeZone: "UTC", APIKey: testAPIKey}
+	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
+	return a, a.router(), &http.Cookie{Name: "sat_session", Value: "test"}
+}

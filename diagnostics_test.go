@@ -229,14 +229,14 @@ func TestDiagnosticErrorDetails(t *testing.T) {
 
 func TestDiagnosticAchievementAvailability(t *testing.T) {
 	tests := []struct {
-		name, schema, store, title string
-		game                       Game
+		name, schema, store, title, tone string
+		game                             Game
 	}{
-		{"NoAchievements", `{"game":{"gameName":"Game","availableGameStats":{"achievements":[]}}}`, "", "No achievements", Game{Tracked: true}},
-		{"EmptyStoreRecord", `{}`, `{"success":false}`, "Achievements unavailable", Game{}},
-		{"Historical", `{}`, `{"success":false}`, "Application unavailable", Game{Discovery: "play history", StoreMissing: true}},
-		{"Unreleased", `{}`, `{"success":true,"data":{"name":"Game","release_date":{"coming_soon":true}}}`, "Game not released yet", Game{}},
-		{"SavedCounts", `{"game":{"availableGameStats":{"achievements":[]}}}`, "", "Achievements unavailable", Game{Known: true, Tracked: true, GameTotal: 1, MyTotal: 1}},
+		{"NoAchievements", `{"game":{"gameName":"Game","availableGameStats":{"achievements":[]}}}`, "", "No achievements", "success", Game{Tracked: true}},
+		{"EmptyStoreRecord", `{}`, `{"success":false}`, "Achievements unavailable", "warning", Game{}},
+		{"Historical", `{}`, `{"success":false}`, "Application unavailable", "info", Game{Discovery: "play history", StoreMissing: true}},
+		{"Unreleased", `{}`, `{"success":true,"data":{"name":"Game","release_date":{"coming_soon":true}}}`, "Game not released yet", "info", Game{}},
+		{"SavedCounts", `{"game":{"availableGameStats":{"achievements":[]}}}`, "", "Achievements unavailable", "warning", Game{Known: true, Tracked: true, GameTotal: 1, MyTotal: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -267,8 +267,11 @@ func TestDiagnosticAchievementAvailability(t *testing.T) {
 			}
 			a.db.Games["101"] = tt.game
 			report := a.diagnose(context.Background(), Config{SteamID: "76561198000000000", APIKey: testAPIKey}, "")
-			if report.Title != tt.title || !reflect.DeepEqual(a.db.Games["101"], tt.game) {
-				t.Fatalf("Expected %q, got %+v", tt.title, report)
+			if report.Title != tt.title || report.Tone != tt.tone || strings.TrimSpace(report.Message) == "" {
+				t.Fatalf("Expected %q (%s) with an explanation, got %+v", tt.title, tt.tone, report)
+			}
+			if !reflect.DeepEqual(a.db.Games["101"], tt.game) {
+				t.Fatal("Diagnostics changed the stored game")
 			}
 		})
 	}

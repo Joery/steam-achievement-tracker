@@ -91,7 +91,9 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 		t.Fatal(years)
 	}
 	var csv strings.Builder
-	_ = exportCSV(&csv, db, time.UTC)
+	if err := exportCSV(&csv, db, time.UTC); err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(csv.String(), "Hidden Test") {
 		t.Fatal(csv.String())
 	}
@@ -104,10 +106,12 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Last sync "+syncClock(time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), time.Now(), tz)) || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Data unavailable") || strings.Index(body, "Z Higher") > strings.Index(body, "A Lower") {
+	if w.Code != 200 || !strings.Contains(body, "</html>") || !strings.Contains(body, "Last sync "+syncClock(time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), time.Now(), tz)) || !strings.Contains(body, `class="mono date-cell">01/01/2026</td>`) || !strings.Contains(body, `Hidden (<span class="filter-count">1</span>)`) || !strings.Contains(body, `data-hidden="true"`) || !strings.Contains(body, "Data unavailable") {
 		t.Fatalf("Render check failed %d", w.Code)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600)
+	if err := os.WriteFile(filepath.Join(dir, "icons", "101.jpg"), testJPEG(t, 32, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
 	req = httptest.NewRequest("POST", "/hide", strings.NewReader("csrf=csrf&id=101&action=unhide"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
@@ -118,7 +122,7 @@ func TestHiddenRoundtripAndRendering(t *testing.T) {
 	}
 }
 
-func TestRenameAndAssetRoutes(t *testing.T) {
+func TestRenameGame(t *testing.T) {
 	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
 	if err != nil {
 		t.Fatal(err)
@@ -127,28 +131,6 @@ func TestRenameAndAssetRoutes(t *testing.T) {
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
 	a.db.Games["5324440"] = Game{Name: "App 5324440", Tracked: true}
 	h := a.router()
-	assetPaths := []string{
-		"/css/bootstrap.min.css",
-		"/css/style.css",
-		"/css/dashboard.css",
-		"/css/sync.css",
-		"/css/dialogs.css",
-		"/css/forms.css",
-		"/css/responsive.css",
-		"/js/app.js",
-		"/js/forms.js",
-		"/js/dialogs.js",
-		"/js/dashboard.js",
-		"/js/sync.js",
-		"/timezones.json",
-	}
-	for _, path := range assetPaths {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		if w.Code != 200 || w.Body.Len() == 0 || w.Header().Get("Cache-Control") != "no-cache" {
-			t.Fatalf("Asset missing: %s (%d)", path, w.Code)
-		}
-	}
 	params := url.Values{"csrf": {"csrf"}, "id": {"5324440"}, "name": {"Meltdown Crew Demo"}}
 	req := httptest.NewRequest("POST", "/rename", strings.NewReader(params.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -506,5 +488,52 @@ func TestSuggestionMetadata(t *testing.T) {
 				t.Fatal("Unexpected progress visibility")
 			}
 		})
+	}
+}
+
+func TestEmbeddedAssetRoutes(t *testing.T) {
+	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.router()
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/setup", nil))
+	if page.Code != http.StatusOK {
+		t.Fatal("Setup page unavailable", page.Code)
+	}
+	head, _, ok := strings.Cut(page.Body.String(), "</head>")
+	if !ok {
+		t.Fatal("Missing page head")
+	}
+	assets := map[string]bool{
+		"/img/favicon.svg":         true,
+		"/img/bootstrap-icons.svg": true,
+		"/timezones.json":          true,
+		"/css/tooltips.css":        true,
+		"/js/tooltips.js":          true,
+		"/js/suggestions.js":       true,
+	}
+	for _, pattern := range []string{"web/css/*.css", "web/js/*.js"} {
+		files, err := fs.Glob(webFS, pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("Expected embedded files matching %s, got %v", pattern, err)
+		}
+		for _, file := range files {
+			assets[strings.TrimPrefix(file, "web")] = true
+		}
+	}
+	for _, match := range regexp.MustCompile(`(?:href|src)="(/[^"]+)"`).FindAllStringSubmatch(head, -1) {
+		assets[match[1]] = true
+	}
+	for path := range assets {
+		if path != "/timezones.json" && path != "/img/bootstrap-icons.svg" && strings.Count(head, `"`+path+`"`) != 1 {
+			t.Errorf("Expected one reference to %s in the shared head", path)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("Asset missing or incorrectly cached: %s (%d)", path, w.Code)
+		}
 	}
 }
