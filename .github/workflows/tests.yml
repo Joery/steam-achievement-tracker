@@ -12,11 +12,11 @@ permissions:
 
 jobs:
   test:
-    name: Go tests
+    name: Project checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -60,7 +60,7 @@ jobs:
             echo '::error file=.github/workflows/release.yml::Invalid release promotion queue'
             exit 1
           fi
-      - name: Run tests
+      - name: Run Go tests
         run: go test -race -count=1 -v -cover ./...
-      - name: Run examination
+      - name: Run Go examination
         run: go vet ./...
