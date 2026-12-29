@@ -50,6 +50,16 @@ jobs:
             bash -n "$file"
           done
           shellcheck .github/scripts/*.sh
+      - name: Validate GitHub Actions workflows
+        shell: bash
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          if ! yq -e '.jobs.promote.concurrency |
+            .queue == null or .queue == "single" or
+            (.queue == "max" and .["cancel-in-progress"] != true)' .github/workflows/release.yml >/dev/null; then
+            echo '::error file=.github/workflows/release.yml::Invalid release promotion queue'
+            exit 1
+          fi
       - name: Run tests
         run: go test -race -count=1 -v -cover ./...
       - name: Run examination

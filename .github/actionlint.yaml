@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      # Checked separately until actionlint supports concurrency.queue (rhysd/actionlint#657)
+      - '^unexpected key "queue" for "concurrency" section\.'
