@@ -24,6 +24,15 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          format_diff=$(gofmt -d .)
+          if [[ -n "$format_diff" ]]; then
+            printf '%s\n' "$format_diff"
+            echo '::error::Go formatting differs'
+            exit 1
+          fi
       - name: Run tests
         run: go test -race -count=1 -v -cover ./...
       - name: Run examination
