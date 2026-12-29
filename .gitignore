@@ -1,0 +1,11 @@
+/.env
+/.env.*
+!/.env.example
+/config.json
+/config.json.bak
+/games.json
+/games.json.bak
+/secret.key
+/avatar.jpg
+/data/
+/icons/
