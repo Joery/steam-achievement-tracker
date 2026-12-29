@@ -39,6 +39,10 @@ jobs:
           for file in web/js/*.js; do
             node --check "$file"
           done
+      - name: Validate Compose files
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose-dev.yaml config --quiet
       - name: Run tests
         run: go test -race -count=1 -v -cover ./...
       - name: Run examination
