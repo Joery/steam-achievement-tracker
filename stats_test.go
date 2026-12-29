@@ -48,7 +48,7 @@ func TestEarliestAchievementDate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		if got := earlierDate(tt.first, tt.next); got != tt.want {
-			t.Fatalf("earlierDate(%q, %q) = %q, want %q", tt.first, tt.next, got, tt.want)
+			t.Fatalf("Unexpected result from earlierDate(%q, %q) = %q, want %q", tt.first, tt.next, got, tt.want)
 		}
 	}
 }

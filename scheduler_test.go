@@ -87,7 +87,10 @@ func TestSchedulerRestartAndManualAddAlwaysSync(t *testing.T) {
 	}
 	a.db.LastSync = timestamp(time.Now().Add(-time.Hour))
 	done := make(chan struct{})
-	go func() { a.schedule(); close(done) }()
+	go func() {
+		a.schedule()
+		close(done)
+	}()
 	time.Sleep(60 * time.Millisecond)
 	if ownedCalls.Load() != 0 {
 		t.Fatal("Recent restart triggered full sync")
@@ -189,5 +192,34 @@ func TestSyncClockAtMidnight(t *testing.T) {
 	a.syncLabelsLocked(&s, tz, now)
 	if s.LastLabel != "00:00" || s.NextLabel != "08:00" {
 		t.Fatal(s)
+	}
+}
+
+func TestSyncIntervalOptions(t *testing.T) {
+	for _, hours := range []int{0, 1, 2, 4, 8, 12, 24, 48, -1, 3, 72} {
+		c := Config{SyncInterval: &hours}
+		want := hours
+		if hours < 0 || hours == 3 || hours == 72 {
+			want = defaultSyncInterval
+		}
+		if c.intervalHours() != want {
+			t.Errorf("Interval %d should resolve to %d hours", hours, want)
+		}
+		options := (FormPage{SyncInterval: c.intervalHours()}).Intervals()
+		selected := 0
+		for _, option := range options {
+			if !validSyncInterval(option.Hours) || option.Label == "" {
+				t.Errorf("Invalid option: %+v", option)
+			}
+			if option.Selected {
+				selected++
+				if option.Hours != want {
+					t.Errorf("Selected %d hours, expected %d", option.Hours, want)
+				}
+			}
+		}
+		if selected != 1 {
+			t.Errorf("Expected one selected interval, got %d", selected)
+		}
 	}
 }

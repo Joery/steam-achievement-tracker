@@ -330,7 +330,7 @@ func TestSteamCompletionAnyRecognizedSet(t *testing.T) {
 		t.Run(tt.label, func(t *testing.T) {
 			got, count := steamCompletion(tt.sets)
 			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) || count != tt.count {
-				t.Fatalf("status=%v count=%q, want %v %q", got, count, tt.want, tt.count)
+				t.Fatalf("Status=%v count=%q, want %v %q", got, count, tt.want, tt.count)
 			}
 		})
 	}

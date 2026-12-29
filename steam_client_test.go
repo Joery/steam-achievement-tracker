@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestErrorRedaction(t *testing.T) {
@@ -142,5 +144,142 @@ func TestHistoryDiscoveryAndManualMetadata(t *testing.T) {
 	}
 	if a.db.Games["101"].Name != "Custom name" {
 		t.Fatal("Custom title overwritten by library metadata")
+	}
+}
+
+func TestResolveSteamProfile(t *testing.T) {
+	const id = "76561198000000000"
+	tests := []struct {
+		name, input string
+		vanity      bool
+		found       bool
+	}{
+		{"SteamID", " " + id + " ", false, true},
+		{"NumericProfile", "https://steamcommunity.com/profiles/" + id + "/", false, true},
+		{"VanityProfile", "steamcommunity.com/id/example/", true, true},
+		{"UnknownName", "https://steamcommunity.com/id/unknown", true, false},
+		{"InvalidResolvedID", "https://steamcommunity.com/id/bad", true, false},
+		{"OtherHost", "https://example.net/id/example", false, false},
+		{"MissingName", "https://steamcommunity.com/id/", false, false},
+		{"InvalidNumericID", "steamcommunity.com/profiles/123", false, false},
+		{"ExtraPath", "steamcommunity.com/id/example/games", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var vanityCalled, profileCalled bool
+			client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+				query := r.URL.Query()
+				if r.Method != http.MethodGet || query.Get("key") != testAPIKey {
+					t.Error("Invalid profile request")
+				}
+				var body string
+				switch r.URL.Path {
+				case "/ISteamUser/ResolveVanityURL/v1/":
+					if vanityCalled {
+						t.Fatal("Unexpected second vanity lookup")
+					}
+					vanityCalled = true
+					switch query.Get("vanityurl") {
+					case "unknown":
+						body = `{"response":{"success":42}}`
+					case "bad":
+						body = `{"response":{"success":1,"steamid":"123"}}`
+					case "example":
+						body = `{"response":{"success":1,"steamid":"76561198000000000"}}`
+					default:
+						t.Error("Unexpected vanity name")
+					}
+				case "/ISteamUser/GetPlayerSummaries/v2/":
+					if profileCalled {
+						t.Fatal("Unexpected second profile lookup")
+					}
+					profileCalled = true
+					if query.Get("steamids") != id {
+						t.Error("Incorrect resolved Steam ID")
+					}
+					body = `{"response":{"players":[{"steamid":"76561198000000000","personaname":"Example"}]}}`
+				default:
+					t.Error("Unexpected endpoint", r.URL.Path)
+				}
+				return testResponse(r, http.StatusOK, []byte(body)), nil
+			})}
+			steam := &SteamClient{base: "https://steam.invalid", client: client}
+			got, name, err := steam.resolve(context.Background(), testAPIKey, tt.input)
+			if (err == nil) != tt.found || tt.found && (got != id || name != "Example") {
+				t.Fatalf("Unexpected resolution: %q, %q, %v", got, name, err)
+			}
+			if vanityCalled != tt.vanity || profileCalled != tt.found {
+				t.Fatalf("Unexpected requests: vanity=%t, profile=%t", vanityCalled, profileCalled)
+			}
+		})
+	}
+}
+
+func TestSteamRateLimitCancellation(t *testing.T) {
+	tests := []struct {
+		name, retryAfter string
+		pause            time.Duration
+	}{
+		{"Default", "", 5 * time.Second},
+		{"Invalid", "later", 5 * time.Second},
+		{"Seconds", "30", 30 * time.Second},
+		{"Capped", "3600", 2 * time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls := 0
+			client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				response := testResponse(r, http.StatusTooManyRequests, nil)
+				response.Header.Set("Retry-After", tt.retryAfter)
+				cancel()
+				return response, nil
+			})}
+			s := &SteamClient{base: "https://steam.invalid", client: client}
+			before := time.Now()
+			err := s.get(ctx, "/example", url.Values{}, nil)
+			after := time.Now()
+			if !errors.Is(err, context.Canceled) || calls != 1 {
+				t.Fatalf("Expected cancellation after one request, got %v after %d", err, calls)
+			}
+			if s.next.Before(before.Add(tt.pause)) || s.next.After(after.Add(tt.pause)) {
+				t.Fatalf("Expected a pause of %v, got %v", tt.pause, s.next.Sub(before))
+			}
+		})
+	}
+}
+
+func TestSteamBatchBoundary(t *testing.T) {
+	ids := make([]string, 101)
+	for i := range ids {
+		ids[i] = fmt.Sprint(i + 1)
+	}
+	calls := 0
+	client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		var input struct {
+			IDs []uint32 `json:"appids"`
+		}
+		if err := json.Unmarshal([]byte(r.PostFormValue("input_json")), &input); err != nil {
+			t.Fatal(err)
+		}
+		if calls == 1 {
+			if len(input.IDs) != 100 || input.IDs[0] != 1 || input.IDs[99] != 100 {
+				t.Fatalf("Unexpected first batch: %v", input.IDs)
+			}
+			body := `{"response":{"achievement_progress":[{"appid":1,"total":3},{"appid":2,"total":2},{"appid":2,"total":1},{"appid":101,"total":9}]}}`
+			return testResponse(r, http.StatusOK, []byte(body)), nil
+		}
+		if len(input.IDs) != 1 || input.IDs[0] != 101 {
+			t.Fatalf("Unexpected second batch: %v", input.IDs)
+		}
+		return testResponse(r, http.StatusForbidden, nil), nil
+	})}
+	s := &SteamClient{base: "https://steam.invalid", client: client}
+	hints, err := s.achievementProgress(context.Background(), Config{APIKey: testAPIKey}, ids)
+	if !forbidden(err) || calls != 2 || len(hints) != 1 || hints["1"].Total != 3 {
+		t.Fatalf("Expected one valid hint and a second-batch failure, got %v, %v", hints, err)
 	}
 }

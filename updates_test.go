@@ -22,12 +22,13 @@ func TestReleaseVersionComparison(t *testing.T) {
 		{"1.0.0", "1.0.0-beta.1", true},
 		{"1.0.0-beta.1", "1.0.0", false},
 		{"1.1.0-beta.1", "1.0.0", true},
+		{"1.0.0-" + strings.Repeat("x", 122), "0.0.0", true},
 		{"1.0.0-" + strings.Repeat("x", 123), "0.0.0", false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.candidate+"_vs_"+tt.current, func(t *testing.T) {
+		t.Run("Compare_"+tt.candidate+"_vs_"+tt.current, func(t *testing.T) {
 			if got := newerVersion(tt.candidate, tt.current); got != tt.want {
-				t.Fatalf("newerVersion(%q, %q) = %t, want %t", tt.candidate, tt.current, got, tt.want)
+				t.Fatalf("Unexpected result from newerVersion(%q, %q) = %t, want %t", tt.candidate, tt.current, got, tt.want)
 			}
 		})
 	}
@@ -42,10 +43,12 @@ func TestUpdateChannel(t *testing.T) {
 		{"0.2.0", "beta", "", "beta"},
 		{"1.0.0-beta.1", "", "", "beta"},
 		{"1.0.0-beta.1", "beta", "", "beta"},
+		{"1.0.0-beta.1", "beta", "latest", "latest"},
+		{"1.0.0", "latest", "disabled", "disabled"},
 	}
 	for _, tt := range tests {
 		if got := resolveUpdateChannel(tt.current, tt.built, tt.configured); got != tt.want {
-			t.Errorf("resolveUpdateChannel(%q, %q, %q) = %q, want %q", tt.current, tt.built, tt.configured, got, tt.want)
+			t.Errorf("Unexpected result from resolveUpdateChannel(%q, %q, %q) = %q, want %q", tt.current, tt.built, tt.configured, got, tt.want)
 		}
 	}
 }
@@ -56,16 +59,16 @@ func TestStableReleaseCheck(t *testing.T) {
 		status                      int
 		available, failed           bool
 	}{
-		{"newer", "0.2.0", `{"tag_name":"v0.3.0"}`, "0.3.0", 200, true, false},
-		{"same", "0.2.0", `{"tag_name":"v0.2.0"}`, "0.2.0", 200, false, false},
-		{"older", "1.0.0-beta.1", `{"tag_name":"v0.4.1"}`, "0.4.1", 200, false, false},
-		{"stableAfterBeta", "1.0.0-beta.1", `{"tag_name":"v1.0.0"}`, "1.0.0", 200, true, false},
-		{"prereleaseFlag", "0.2.0", `{"tag_name":"v1.0.0","prerelease":true}`, "", 200, false, true},
-		{"prereleaseSuffix", "0.2.0", `{"tag_name":"v1.0.0-beta.1"}`, "", 200, false, true},
-		{"draft", "0.2.0", `{"tag_name":"v1.0.0","draft":true}`, "", 200, false, true},
-		{"noStableRelease", "0.2.0", `{}`, "", 404, false, true},
-		{"badResponse", "0.2.0", `not JSON`, "", 200, false, true},
-		{"rateLimit", "0.2.0", `{}`, "", 429, false, true},
+		{"Newer", "0.2.0", `{"tag_name":"v0.3.0"}`, "0.3.0", 200, true, false},
+		{"Same", "0.2.0", `{"tag_name":"v0.2.0"}`, "0.2.0", 200, false, false},
+		{"Older", "1.0.0-beta.1", `{"tag_name":"v0.4.1"}`, "0.4.1", 200, false, false},
+		{"StableAfterBeta", "1.0.0-beta.1", `{"tag_name":"v1.0.0"}`, "1.0.0", 200, true, false},
+		{"PrereleaseFlag", "0.2.0", `{"tag_name":"v1.0.0","prerelease":true}`, "", 200, false, true},
+		{"PrereleaseSuffix", "0.2.0", `{"tag_name":"v1.0.0-beta.1"}`, "", 200, false, true},
+		{"Draft", "0.2.0", `{"tag_name":"v1.0.0","draft":true}`, "", 200, false, true},
+		{"NoStableRelease", "0.2.0", `{}`, "", 404, false, true},
+		{"BadResponse", "0.2.0", `not JSON`, "", 200, false, true},
+		{"RateLimit", "0.2.0", `{}`, "", 429, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,13 +93,13 @@ func TestBetaReleaseCheck(t *testing.T) {
 		name, current, body, latest string
 		available, failed           bool
 	}{
-		{"stableCatchesUp", "0.1.0", `[{"tag_name":"v0.1.0","prerelease":true},{"tag_name":"v0.2.0"}]`, "0.2.0", true, false},
-		{"keepFutureBeta", "1.0.0-beta.1", `[{"tag_name":"v0.4.1"},{"tag_name":"v1.0.0-beta.1","prerelease":true}]`, "1.0.0-beta.1", false, false},
-		{"stableSupersedesBeta", "1.0.0-beta.1", `[{"tag_name":"v1.0.0"},{"tag_name":"v1.0.0-beta.2","prerelease":true}]`, "1.0.0", true, false},
-		{"higherBeta", "1.0.0-beta.2", `[{"tag_name":"v1.0.0-beta.2","prerelease":true},{"tag_name":"v0.4.1"},{"tag_name":"v1.0.0-beta.3","prerelease":true}]`, "1.0.0-beta.3", true, false},
-		{"numericPrerelease", "0.2.0", `[{"tag_name":"v0.3.0","prerelease":true}]`, "0.3.0", true, false},
-		{"noReleases", "0.2.0", `[]`, "", false, true},
-		{"invalidResponse", "0.2.0", `null`, "", false, true},
+		{"StableCatchesUp", "0.1.0", `[{"tag_name":"v0.1.0","prerelease":true},{"tag_name":"v0.2.0"}]`, "0.2.0", true, false},
+		{"KeepFutureBeta", "1.0.0-beta.1", `[{"tag_name":"v0.4.1"},{"tag_name":"v1.0.0-beta.1","prerelease":true}]`, "1.0.0-beta.1", false, false},
+		{"StableSupersedesBeta", "1.0.0-beta.1", `[{"tag_name":"v1.0.0"},{"tag_name":"v1.0.0-beta.2","prerelease":true}]`, "1.0.0", true, false},
+		{"HigherBeta", "1.0.0-beta.2", `[{"tag_name":"v1.0.0-beta.2","prerelease":true},{"tag_name":"v0.4.1"},{"tag_name":"v1.0.0-beta.3","prerelease":true}]`, "1.0.0-beta.3", true, false},
+		{"NumericPrerelease", "0.2.0", `[{"tag_name":"v0.3.0","prerelease":true}]`, "0.3.0", true, false},
+		{"NoReleases", "0.2.0", `[]`, "", false, true},
+		{"InvalidResponse", "0.2.0", `null`, "", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,7 +136,7 @@ func TestBetaReleasePagination(t *testing.T) {
 						fmt.Fprint(w, `[{"tag_name":"v1.0.0-beta.1","prerelease":true}]`)
 					}
 				default:
-					t.Errorf("unexpected page: %s", r.URL)
+					t.Errorf("Unexpected page: %s", r.URL)
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			}))
@@ -174,7 +177,7 @@ func TestReleaseLinksAndFooter(t *testing.T) {
 		{"beta", `[{"tag_name":"v1.0.0-beta.1","prerelease":true},{"tag_name":"1.0.0"}]`, "1.0.0"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.channel+"_"+tt.tag, func(t *testing.T) {
+		t.Run("Channel_"+tt.channel+"_"+tt.tag, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, tt.body)
 			}))
@@ -231,5 +234,18 @@ func TestReleaseLinksAndFooter(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/img/favicon.svg", nil))
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "image/svg+xml") {
 		t.Fatal("Favicon unavailable", w.Code)
+	}
+}
+
+func TestUpdateScheduleDoesNotStartWithDisabledOrInvalidChannel(t *testing.T) {
+	for _, channel := range []string{"disabled", "invalid"} {
+		t.Setenv("UPDATE_CHANNEL", channel)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		a := &App{ctx: ctx}
+		a.updateSchedule()
+		if a.update != (UpdateInfo{}) {
+			t.Errorf("Unexpected check for channel %q", channel)
+		}
 	}
 }
