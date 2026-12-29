@@ -69,5 +69,5 @@ jobs:
           fi
       - name: Run Go tests
         run: go test -race -count=1 -v -cover ./...
-      - name: Run Go examination
+      - name: Run Go vet
         run: go vet ./...
