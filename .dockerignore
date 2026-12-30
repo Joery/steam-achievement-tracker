@@ -3,3 +3,4 @@
 !*.go
 !web/
 !web/**
+!THIRD_PARTY_NOTICES.md

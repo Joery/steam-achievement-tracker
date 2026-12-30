@@ -14,6 +14,7 @@ FROM alpine:3.25.0
 LABEL org.opencontainers.image.source="https://github.com/Joery/steam-achievement-tracker"
 RUN apk add --no-cache ca-certificates && addgroup -S -g 10001 sat && adduser -S -D -H -u 10001 -G sat sat && mkdir -p /data/icons && chown sat:sat /data /data/icons && chmod 0700 /data /data/icons
 COPY --from=build /sat /usr/local/bin/sat
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/sat/THIRD_PARTY_NOTICES.md
 USER 0:0
 EXPOSE 8080
 VOLUME ["/data"]
