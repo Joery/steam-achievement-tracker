@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
@@ -61,11 +63,34 @@ func (a *App) renameGame(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if name == "" {
-		g.NameOverride = false
-		g.Name = "App " + id
+		view := ""
+		if g.Hidden {
+			view = "&view=hidden"
+		}
+		c := *a.config
+		a.mu.Unlock()
+		if c.APIKey == "" {
+			http.Redirect(w, r, "/?message=Name+unchanged.+Restore+your+Steam+API+key+in+Settings."+view, http.StatusSeeOther)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		title, err := a.steam.gameName(ctx, c, id)
+		if err != nil || placeholderName(title, id) {
+			http.Redirect(w, r, "/?message=Name+unchanged.+Steam+title+unavailable.+Try+again+later."+view, http.StatusSeeOther)
+			return
+		}
+		a.mu.Lock()
+		current, ok := a.db.Games[id]
+		if !ok || current.Name != g.Name || current.NameOverride != g.NameOverride {
+			a.mu.Unlock()
+			http.Redirect(w, r, "/?message=Game+name+changed+during+lookup.+Check+the+current+name."+view, http.StatusSeeOther)
+			return
+		}
+		g = current
+		g.Name, g.NameOverride = title, false
 	} else {
-		g.Name = name
-		g.NameOverride = true
+		g.Name, g.NameOverride = name, true
 	}
 	err := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()

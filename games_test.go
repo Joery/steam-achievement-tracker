@@ -68,14 +68,15 @@ func TestTrackRenameAndRestore(t *testing.T) {
 		t.Fatal("Tracking a hidden game replaced it")
 	}
 	delete(a.pending, "101")
+	a.steam = fixtureSteamClient(map[string]string{"GetSchemaForGame": `{"game":{"gameName":"Steam title"}}`})
 	post("/rename", " ", "", "/?message=Game+name+saved&view=hidden")
 	var persisted Database
 	if err := readJSON(filepath.Join(a.dir, "games.json"), &persisted); err != nil {
 		t.Fatal(err)
 	}
 	g = persisted.Games["101"]
-	if !g.Hidden || g.NameOverride || g.Name != "App 101" || !a.pending["101"] {
-		t.Fatal("Clearing the override should preserve visibility and queue a title refresh")
+	if !g.Hidden || g.NameOverride || g.Name != "Steam title" || !a.pending["101"] {
+		t.Fatal("Expected a restored Steam title, preserved visibility and a queued sync")
 	}
 	a.iconPending["101"] = true
 	post("/hide", "", "unhide", "/?message=Game+restored")
@@ -146,5 +147,23 @@ func TestFailedVisibilityChange(t *testing.T) {
 	var db Database
 	if err := readJSON(path, &db); err != nil || db.Games["101"].Name != "Visible" || db.Games["101"].Hidden {
 		t.Fatal("Failed change leaked into the next save", err)
+	}
+}
+
+func TestUnsuccessfulGameNameReset(t *testing.T) {
+	for _, key := range []string{"", testAPIKey} {
+		a, h, cookie := newRouteTestApp(t)
+		a.config.APIKey = key
+		if key != "" {
+			a.steam = fixtureSteamClient(nil)
+		}
+		a.db.Games["101"] = Game{Name: "Custom title", NameOverride: true, Tracked: true, Hidden: true}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, testFormRequest("/rename", url.Values{"csrf": {"csrf"}, "id": {"101"}}, cookie))
+		g := a.db.Games["101"]
+		if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "Name+unchanged") ||
+			!strings.Contains(w.Header().Get("Location"), "view=hidden") || g.Name != "Custom title" || !g.NameOverride || a.syncState.Running {
+			t.Fatal("Failed reset discarded an override or lost the hidden view", w.Code, g)
+		}
 	}
 }
