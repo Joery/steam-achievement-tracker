@@ -33,6 +33,31 @@ func TestCSV(t *testing.T) {
 	}
 }
 
+func postImport(t *testing.T, a *App, csv string) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if err := mw.WriteField("csrf", "csrf"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := mw.CreateFormFile("csv", "games.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Write([]byte(csv)); err != nil {
+		t.Fatal(err)
+	}
+	if err = mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/import", &body)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	r.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, r)
+	return w
+}
+
 func TestImportUniqueAppIDs(t *testing.T) {
 	a, err := newApp(context.Background(), t.TempDir(), newSteamClient())
 	if err != nil {
@@ -46,27 +71,7 @@ func TestImportUniqueAppIDs(t *testing.T) {
 	}
 	before := a.db.Games["101"]
 	post := func(csv string) *httptest.ResponseRecorder {
-		var body bytes.Buffer
-		mw := multipart.NewWriter(&body)
-		if err := mw.WriteField("csrf", "csrf"); err != nil {
-			t.Fatal(err)
-		}
-		f, err := mw.CreateFormFile("csv", "games.csv")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = f.Write([]byte(csv)); err != nil {
-			t.Fatal(err)
-		}
-		if err = mw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		r := httptest.NewRequest("POST", "/import", &body)
-		r.Header.Set("Content-Type", mw.FormDataContentType())
-		r.AddCookie(&http.Cookie{Name: "sat_session", Value: "test"})
-		w := httptest.NewRecorder()
-		a.router().ServeHTTP(w, r)
-		return w
+		return postImport(t, a, csv)
 	}
 	header := "Game,App ID,My total,Game total,Last achievement\n"
 	w := post(header + "New game,102,0,2,\nOther,102,0,3,\n")
@@ -184,5 +189,29 @@ func TestCSVValidationAndFormulaProtection(t *testing.T) {
 		if err != nil || len(rows) != 1 || rows[0].Date != "2026-01-01T00:00:00Z" {
 			t.Errorf("CSV header compatibility failed for %q: %+v, %v", alias, rows, err)
 		}
+	}
+}
+
+func TestPartialImportMerges(t *testing.T) {
+	a, _, _ := newRouteTestApp(t)
+	post := func(rows string, status int) {
+		t.Helper()
+		w := postImport(t, a, "Game,App ID,My total,Game total,Last achievement\n"+rows)
+		if w.Code != status {
+			t.Fatal("Unexpected import result", w.Code, w.Body.String())
+		}
+	}
+	post("First,101,5,,\nSecond,102,,2,\n", http.StatusSeeOther)
+	post("Third,103,1,1,\nFirst,101,,3,\n", http.StatusBadRequest)
+	if len(a.db.Games) != 2 || a.db.Games["101"].HasTotal() {
+		t.Fatal("Invalid merged counts changed the library", a.db)
+	}
+	post("First,101,,5,\nSecond,102,2,,\n", http.StatusSeeOther)
+	if !a.db.Games["101"].Complete() || !a.db.Games["102"].Complete() {
+		t.Fatal("Complementary rows did not establish completion", a.db)
+	}
+	post("First,101,5,5,2026-01-01\n", http.StatusSeeOther)
+	if g := a.db.Games["101"]; g.LastAchievement != "2026-01-01" || g.LastCompleted != g.LastAchievement {
+		t.Fatal("Compatible date was discarded", g)
 	}
 }

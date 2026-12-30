@@ -221,7 +221,7 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 	historical := r.FormValue("historical") == "1"
 	updates := make(map[string]Game, len(rows))
 	a.mu.Lock()
-	for _, row := range rows {
+	for i, row := range rows {
 		g, exists := a.db.Games[row.ID]
 		g.Tracked = true
 		if !exists {
@@ -237,13 +237,20 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 			if !g.HasUnlocked() && row.MyKnown {
 				g.MyTotal = row.My
 				g.UnlockedKnown = true
-				g.LastAchievement = row.Date
 			}
 			if !g.HasTotal() && row.TotalKnown {
 				g.GameTotal = row.Total
 				g.TotalKnown = true
 			}
-			g.Known = row.Known && g.MyTotal == row.My && g.GameTotal == row.Total
+			g.Known = g.HasUnlocked() && g.HasTotal()
+			if g.Known && g.MyTotal > g.GameTotal {
+				a.mu.Unlock()
+				http.Error(w, fmt.Sprintf("Row %d: Merged My total exceeds Game total for App ID %s", i+2, row.ID), http.StatusBadRequest)
+				return
+			}
+		}
+		if g.LastAchievement == "" && row.MyKnown && row.My > 0 && g.MyTotal == row.My && g.HasUnlocked() {
+			g.LastAchievement = row.Date
 		}
 		if row.Known && row.Total > 0 && row.My == row.Total {
 			g.EverCompleted = true
