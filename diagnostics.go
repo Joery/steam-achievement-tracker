@@ -53,7 +53,7 @@ func diagnosticFailure(name string, err error, key string) Diagnostic {
 			row.Result = "Request method not supported"
 		case se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden:
 			row.Result = "Access denied"
-		case se.Code >= 500:
+		case se.Code >= http.StatusInternalServerError:
 			row.Result = "Steam service unavailable"
 		case row.Result == "":
 			row.Result = fmt.Sprintf("Steam HTTP %d", se.Code)
@@ -229,11 +229,11 @@ func (a *App) diagnose(ctx context.Context, c Config, id string) *DiagnosticRepo
 func (a *App) diagnostics(w http.ResponseWriter, r *http.Request, s Session) {
 	id := strings.TrimSpace(r.FormValue("id"))
 	if id != "" && !validAppID(id) {
-		http.Error(w, "Invalid App ID", 400)
+		http.Error(w, "Invalid App ID", http.StatusBadRequest)
 		return
 	}
 	if !a.diagnosticLimit.allow() {
-		http.Error(w, "Too many requests", 429)
+		http.Error(w, "Too many requests", http.StatusTooManyRequests)
 		return
 	}
 	a.mu.Lock()

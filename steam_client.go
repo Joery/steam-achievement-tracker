@@ -74,7 +74,7 @@ func forbidden(e error) bool {
 		return false
 	}
 	if se, ok := e.(*steamError); ok {
-		return se.Code == 403 || se.Code == 401
+		return se.Code == http.StatusForbidden || se.Code == http.StatusUnauthorized
 	}
 	if joined, ok := e.(interface{ Unwrap() []error }); ok {
 		for _, child := range joined.Unwrap() {
@@ -142,7 +142,7 @@ func (s *SteamClient) request(ctx context.Context, method, path string, q url.Va
 			}
 			last = errors.New("Steam request failed or timed out")
 		} else {
-			if resp.StatusCode == 200 {
+			if resp.StatusCode == http.StatusOK {
 				b, e := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 				resp.Body.Close()
 				if e != nil {
@@ -158,10 +158,10 @@ func (s *SteamClient) request(ctx context.Context, method, path string, q url.Va
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
 			last = &steamError{Code: code, Path: path, Detail: safeDetail(string(raw), q.Get("key"))}
-			if code != 429 && code != 408 && code < 500 {
+			if code != http.StatusTooManyRequests && code != http.StatusRequestTimeout && code < http.StatusInternalServerError {
 				return last
 			}
-			if code == 429 {
+			if code == http.StatusTooManyRequests {
 				wait := time.Duration(5*(i+1)) * time.Second
 				if n, e := strconv.Atoi(retryAfter); e == nil && n > 0 {
 					wait = min(time.Duration(n)*time.Second, 2*time.Minute)

@@ -35,7 +35,7 @@ func (a *App) syncAPI(w http.ResponseWriter, r *http.Request, s Session) {
 func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 	id := strings.TrimSpace(r.FormValue("id"))
 	if id != "" && !validAppID(id) {
-		http.Error(w, "Invalid App ID", 400)
+		http.Error(w, "Invalid App ID", http.StatusBadRequest)
 		return
 	}
 	view := r.FormValue("view")
@@ -60,7 +60,7 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 		missing := a.config != nil && a.config.APIKey == ""
 		a.mu.Unlock()
 		if missing {
-			http.Redirect(w, r, "/settings", 303)
+			http.Redirect(w, r, "/settings", http.StatusSeeOther)
 			return
 		}
 		params.Set("message", "Sync already running")
@@ -69,5 +69,5 @@ func (a *App) refresh(w http.ResponseWriter, r *http.Request, s Session) {
 	if query := params.Encode(); query != "" {
 		location += "?" + query
 	}
-	http.Redirect(w, r, location, 303)
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }

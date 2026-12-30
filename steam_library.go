@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 )
@@ -51,7 +52,7 @@ func (s *SteamClient) owned(ctx context.Context, c Config) ([]OwnedGame, error) 
 		return games, err
 	}
 	var status *steamError
-	if errors.As(err, &status) && (status.Code == 429 || status.Code == 408 || status.Code >= 500) {
+	if errors.As(err, &status) && (status.Code == http.StatusTooManyRequests || status.Code == http.StatusRequestTimeout || status.Code >= http.StatusInternalServerError) {
 		return nil, err
 	}
 	query.Del("include_free_sub")

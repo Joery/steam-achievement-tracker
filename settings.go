@@ -27,11 +27,11 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 	a.mu.Unlock()
 	fail := func(msg string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(400)
+		w.WriteHeader(http.StatusBadRequest)
 		a.render(w, "login", FormPage{Title: "Settings", Settings: true, CSRF: s.CSRF, Error: msg, TimeZone: c.TimeZone, SteamName: c.SteamName, SteamID: c.SteamID, Version: version})
 	}
 	if !a.loginLimit.allow() {
-		http.Error(w, "Too many attempts. Try again in a minute.", 429)
+		http.Error(w, "Too many attempts. Try again in a minute.", http.StatusTooManyRequests)
 		return
 	}
 	if !verifyPassword(c, r.FormValue("current_password")) {
@@ -98,7 +98,7 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 		a.newSession(w, r)
 	}
 	a.wakeScheduler()
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 type IntervalOption struct {

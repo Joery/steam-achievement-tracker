@@ -11,7 +11,7 @@ import (
 
 func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
 	if a.configured() {
-		http.Redirect(w, r, "/", 303)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	a.render(w, "login", FormPage{Title: "Set up", CSRF: formToken(w, r), Setup: true, TimeZone: "", Version: version})
@@ -21,12 +21,12 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	a.setupMu.Lock()
 	defer a.setupMu.Unlock()
 	if a.configured() {
-		http.Redirect(w, r, "/", 303)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if e := r.ParseForm(); e != nil || !validFormToken(r) {
-		http.Error(w, "Invalid setup form", 403)
+		http.Error(w, "Invalid setup form", http.StatusForbidden)
 		return
 	}
 	key := strings.TrimSpace(r.FormValue("api_key"))
@@ -36,7 +36,7 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	fail := func(msg string) {
 		csrf := formToken(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(400)
+		w.WriteHeader(http.StatusBadRequest)
 		a.render(w, "login", FormPage{Title: "Set up", CSRF: csrf, Setup: true, Error: msg, Profile: profile, TimeZone: tz, Version: version})
 	}
 	if !validHex(key, 32) {
@@ -102,21 +102,21 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		a.syncRetryAt = time.Now().Add(syncRetryDelay)
 		a.mu.Unlock()
 		a.wakeScheduler()
-		http.Redirect(w, r, "/", 303)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	a.startSync("")
 	a.wakeScheduler()
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	if !a.configured() {
-		http.Redirect(w, r, "/setup", 303)
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
 	if _, ok := a.session(r); ok {
-		http.Redirect(w, r, "/", 303)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	a.render(w, "login", FormPage{Title: "Sign in", CSRF: formToken(w, r), Version: version})
@@ -124,17 +124,17 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	if !a.configured() {
-		http.Redirect(w, r, "/setup", 303)
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if e := r.ParseForm(); e != nil || !validFormToken(r) {
-		http.Error(w, "Invalid form", 403)
+		http.Error(w, "Invalid form", http.StatusForbidden)
 		return
 	}
 	if !a.loginLimit.allow() {
 		w.Header().Set("Retry-After", "60")
-		http.Error(w, "Too many login attempts. Try again in a minute.", 429)
+		http.Error(w, "Too many login attempts. Try again in a minute.", http.StatusTooManyRequests)
 		return
 	}
 	a.mu.Lock()
@@ -143,12 +143,12 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	if !verifyPassword(c, r.FormValue("password")) {
 		csrf := formToken(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(401)
+		w.WriteHeader(http.StatusUnauthorized)
 		a.render(w, "login", FormPage{Title: "Sign in", Error: "Incorrect password.", CSRF: csrf, Version: version})
 		return
 	}
 	a.newSession(w, r)
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (a *App) logout(w http.ResponseWriter, r *http.Request, s Session) {
@@ -158,5 +158,5 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request, s Session) {
 		a.mu.Unlock()
 	}
 	cookie(w, r, "sat_session", "", -1)
-	http.Redirect(w, r, "/login", 303)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

@@ -10,7 +10,7 @@ import (
 func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 	id := strings.TrimSpace(r.FormValue("id"))
 	if !validAppID(id) {
-		http.Error(w, "Invalid Steam App ID", 400)
+		http.Error(w, "Invalid Steam App ID", http.StatusBadRequest)
 		return
 	}
 	a.mu.Lock()
@@ -24,13 +24,13 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	if g.Hidden {
 		a.mu.Unlock()
-		http.Redirect(w, r, "/?message=Game+is+hidden.+Unhide+it+from+the+Hidden+tab.", 303)
+		http.Redirect(w, r, "/?message=Game+is+hidden.+Unhide+it+from+the+Hidden+tab.", http.StatusSeeOther)
 		return
 	}
 	if name := strings.TrimSpace(r.FormValue("name")); name != "" {
 		if len([]rune(name)) > 250 {
 			a.mu.Unlock()
-			http.Error(w, "Game name is too long", 400)
+			http.Error(w, "Game name is too long", http.StatusBadRequest)
 			return
 		}
 		g.Name = name
@@ -39,20 +39,20 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 	e := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()
 	if e != nil {
-		http.Error(w, "Could not save tracking list", 500)
+		http.Error(w, "Could not save tracking list", http.StatusInternalServerError)
 		return
 	}
 	if !a.startSync(id) {
 		a.queueIcon(id, false)
 	}
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (a *App) renameGame(w http.ResponseWriter, r *http.Request, s Session) {
 	id := strings.TrimSpace(r.FormValue("id"))
 	name := strings.TrimSpace(r.FormValue("name"))
 	if !validAppID(id) || len([]rune(name)) > 250 {
-		http.Error(w, "Invalid App ID or game name", 400)
+		http.Error(w, "Invalid App ID or game name", http.StatusBadRequest)
 		return
 	}
 	a.mu.Lock()
@@ -95,7 +95,7 @@ func (a *App) renameGame(w http.ResponseWriter, r *http.Request, s Session) {
 	err := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()
 	if err != nil {
-		http.Error(w, "Could not save game name", 500)
+		http.Error(w, "Could not save game name", http.StatusInternalServerError)
 		return
 	}
 	if name == "" {
@@ -105,13 +105,13 @@ func (a *App) renameGame(w http.ResponseWriter, r *http.Request, s Session) {
 	if g.Hidden {
 		view = "&view=hidden"
 	}
-	http.Redirect(w, r, "/?message=Game+name+saved"+view, 303)
+	http.Redirect(w, r, "/?message=Game+name+saved"+view, http.StatusSeeOther)
 }
 
 func (a *App) hide(w http.ResponseWriter, r *http.Request, s Session) {
 	id := strings.TrimSpace(r.FormValue("id"))
 	if !validAppID(id) {
-		http.Error(w, "Invalid App ID", 400)
+		http.Error(w, "Invalid App ID", http.StatusBadRequest)
 		return
 	}
 	a.mu.Lock()
@@ -125,13 +125,13 @@ func (a *App) hide(w http.ResponseWriter, r *http.Request, s Session) {
 	e := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()
 	if e != nil {
-		http.Error(w, "Could not save visibility", 500)
+		http.Error(w, "Could not save visibility", http.StatusInternalServerError)
 		return
 	}
 	if !g.Hidden {
 		a.queueIcon(id, false)
-		http.Redirect(w, r, "/?message=Game+restored", 303)
+		http.Redirect(w, r, "/?message=Game+restored", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/?view=hidden", 303)
+	http.Redirect(w, r, "/?view=hidden", http.StatusSeeOther)
 }

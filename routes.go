@@ -64,12 +64,12 @@ func (a *App) router() http.Handler {
 func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.configured() {
-			http.Redirect(w, r, "/setup", 303)
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
 			return
 		}
 		s, ok := a.session(r)
 		if !ok {
-			http.Redirect(w, r, "/login", 303)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
 		if r.Method == "POST" {
@@ -84,11 +84,11 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, Session)) http.
 				e = r.ParseForm()
 			}
 			if e != nil {
-				http.Error(w, "Invalid or oversized request", 400)
+				http.Error(w, "Invalid or oversized request", http.StatusBadRequest)
 				return
 			}
 			if s.CSRF != r.FormValue("csrf") {
-				http.Error(w, "Invalid form token", 403)
+				http.Error(w, "Invalid form token", http.StatusForbidden)
 				return
 			}
 		}

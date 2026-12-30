@@ -209,13 +209,13 @@ func (a *App) export(w http.ResponseWriter, r *http.Request, s Session) {
 func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 	f, _, e := r.FormFile("csv")
 	if e != nil {
-		http.Error(w, "Choose a CSV file", 400)
+		http.Error(w, "Choose a CSV file", http.StatusBadRequest)
 		return
 	}
 	defer f.Close()
 	rows, e := parseCSV(f)
 	if e != nil {
-		http.Error(w, e.Error(), 400)
+		http.Error(w, e.Error(), http.StatusBadRequest)
 		return
 	}
 	historical := r.FormValue("historical") == "1"
@@ -272,8 +272,8 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 	e = a.saveGamesLocked(updates)
 	a.mu.Unlock()
 	if e != nil {
-		http.Error(w, "Could not save imported data", 500)
+		http.Error(w, "Could not save imported data", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/?message=Imported+%d+games", len(rows)), 303)
+	http.Redirect(w, r, fmt.Sprintf("/?message=Imported+%d+games", len(rows)), http.StatusSeeOther)
 }
