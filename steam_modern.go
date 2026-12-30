@@ -47,61 +47,63 @@ type modernPlayer struct {
 
 var errNoDefinitions = errors.New("GetGameAchievements: No positive achievement definitions")
 
-func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, error) {
+func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) (Game, int, error) {
+	schemaTotal := 0
 	n, e := strconv.ParseUint(id, 10, 32)
 	if e != nil {
-		return old, e
+		return old, schemaTotal, e
 	}
 	var schema modernSchema
 	if e = s.service(ctx, c, "GetGameAchievements", map[string]any{"appid": n, "language": "english"}, &schema); e != nil {
-		return old, e
+		return old, schemaTotal, e
 	}
 	if len(schema.Achievements) == 0 {
 		if schema.Hash != nil && len(schema.Groups) == 0 && progress != nil && progress.Total == 0 && progress.Unlocked == 0 && old.canConfirmEmpty() {
 			old.Known, old.UnlockedKnown, old.TotalKnown = true, false, false
 			old.LastChecked = timestamp(time.Now())
 			old.Error, old.Warning = "", ""
-			return old, nil
+			return old, schemaTotal, nil
 		}
-		return old, errNoDefinitions
+		return old, schemaTotal, errNoDefinitions
 	}
 	defs := map[uint32]modernDefinition{}
 	names := map[string]bool{}
 	for _, d := range schema.Achievements {
 		name := strings.ToUpper(d.Name)
 		if d.Key == nil || name == "" || names[name] {
-			return old, errors.New("GetGameAchievements: Missing or duplicate achievement identity")
+			return old, schemaTotal, errors.New("GetGameAchievements: Missing or duplicate achievement identity")
 		}
 		if _, ok := defs[*d.Key]; ok {
-			return old, errors.New("GetGameAchievements: Duplicate internal key")
+			return old, schemaTotal, errors.New("GetGameAchievements: Duplicate internal key")
 		}
 		defs[*d.Key] = d
 		names[name] = true
 	}
+	schemaTotal = len(defs)
 	if !old.HasTotal() || len(defs) > old.GameTotal {
 		old.GameTotal = len(defs)
 		old.TotalKnown = true
 	}
 	var player modernPlayer
 	if e = s.service(ctx, c, "GetUserAchievements", map[string]any{"appid": n, "steamid": c.SteamID}, &player); e != nil {
-		return old, e
+		return old, schemaTotal, e
 	}
 	if schema.Hash == nil || player.Hash == nil || *schema.Hash != *player.Hash {
-		return old, errors.New("GetUserAchievements: Missing or mismatched schema hash")
+		return old, schemaTotal, errors.New("GetUserAchievements: Missing or mismatched schema hash")
 	}
 	if schema.Version != nil && player.Version != nil && *schema.Version != *player.Version {
-		return old, errors.New("GetUserAchievements: Schema version mismatch")
+		return old, schemaTotal, errors.New("GetUserAchievements: Schema version mismatch")
 	}
 	if len(player.Achievements) == 0 {
 		if progress != nil && progress.Unlocked > 0 {
-			return old, errors.New("GetUserAchievements: Empty states contradict batch progress")
+			return old, schemaTotal, errors.New("GetUserAchievements: Empty states contradict batch progress")
 		}
 		if old.HasUnlocked() && old.MyTotal > 0 {
-			return old, errors.New("GetUserAchievements: Empty states would erase previously recorded unlocks")
+			return old, schemaTotal, errors.New("GetUserAchievements: Empty states would erase previously recorded unlocks")
 		}
 		for _, group := range player.Groups {
 			if (group.Complete != nil && *group.Complete) || group.Time > 0 {
-				return old, errors.New("GetUserAchievements: Empty states contradict completed groups")
+				return old, schemaTotal, errors.New("GetUserAchievements: Empty states contradict completed groups")
 			}
 		}
 	}
@@ -116,12 +118,12 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 	}
 	for _, p := range player.Achievements {
 		if p.Key == nil || seen[*p.Key] {
-			return old, errors.New("GetUserAchievements: Invalid achievement identity")
+			return old, schemaTotal, errors.New("GetUserAchievements: Invalid achievement identity")
 		}
 		seen[*p.Key] = true
 		d, ok := defs[*p.Key]
 		if !ok {
-			return old, errors.New("GetUserAchievements: Unmatched achievement identity")
+			return old, schemaTotal, errors.New("GetUserAchievements: Unmatched achievement identity")
 		}
 		if p.Unlocked {
 			if p.Time > 0 && (earliest == 0 || p.Time < earliest) {
@@ -138,16 +140,16 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		}
 	}
 	if got == 0 && progress != nil && progress.Unlocked > 0 {
-		return old, errors.New("GetUserAchievements: Zero unlocks contradict batch progress")
+		return old, schemaTotal, errors.New("GetUserAchievements: Zero unlocks contradict batch progress")
 	}
 	if got == len(defs) || len(defs) < old.GameTotal {
 		var global globalResponse
 		if e = s.get(ctx, "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", url.Values{"gameid": {id}}, &global); e != nil || global.Percentages == nil {
-			return old, errors.New("Modern totals could not be verified against global achievements")
+			return old, schemaTotal, errors.New("Modern totals could not be verified against global achievements")
 		}
 		for _, a := range global.Percentages.Achievements {
 			if !names[strings.ToUpper(a.Name)] {
-				return old, errors.New("Modern schema omits a global achievement")
+				return old, schemaTotal, errors.New("Modern schema omits a global achievement")
 			}
 		}
 	}
@@ -180,7 +182,7 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 	var baseCandidates []uint32
 	for _, sg := range schema.Groups {
 		if _, exists := groups[sg.ID]; exists {
-			return g, nil
+			return g, schemaTotal, nil
 		}
 		groups[sg.ID] = sg
 		if sg.DLC == 0 && groupCount[sg.ID] > 0 {
@@ -196,12 +198,12 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		baseOK = true
 	}
 	if len(groups) == 0 || !baseOK {
-		return g, nil
+		return g, schemaTotal, nil
 	}
 	for id, n := range groupCount {
 		sg, ok := groups[id]
 		if !ok || (sg.Total != nil && *sg.Total != n) {
-			return g, nil
+			return g, schemaTotal, nil
 		}
 	}
 	previous := map[string]AchievementSet{}
@@ -251,5 +253,5 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		}
 		return g.Sets[i].ID < g.Sets[j].ID
 	})
-	return g, nil
+	return g, schemaTotal, nil
 }

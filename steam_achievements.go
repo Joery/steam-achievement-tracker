@@ -45,11 +45,11 @@ func (s *SteamClient) achievementStats(ctx context.Context, c Config, id string,
 }
 
 func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string, old Game, progress *AchievementProgress) achievementCheck {
-	g, primary := s.modernAchievementStats(ctx, c, id, old, progress)
+	g, schemaTotal, primary := s.modernAchievementStats(ctx, c, id, old, progress)
 	if primary != nil {
 		detail := strings.ToLower(primary.Error())
 		if strings.Contains(detail, "schema") && strings.Contains(detail, "mismatch") && ctx.Err() == nil {
-			g, primary = s.modernAchievementStats(ctx, c, id, old, progress)
+			g, schemaTotal, primary = s.modernAchievementStats(ctx, c, id, old, progress)
 		}
 	}
 	var fallback error
@@ -70,6 +70,27 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 		if fallback == nil && g.GameTotal == 0 && (!prior.canConfirmEmpty() || (progress != nil && progress.Total > 0)) {
 			g, fallback = prior, errors.New("Empty schema would contradict known achievements")
 		}
+	}
+	if fallback == nil && g.GameTotal > 0 && (schemaTotal > g.GameTotal ||
+		(g.Complete() && progress != nil && progress.Total > g.GameTotal)) {
+		verified := schemaTotal > g.GameTotal && progress != nil && progress.Total == schemaTotal &&
+			progress.Unlocked == g.MyTotal && g.MyTotal >= old.MyTotal
+		if verified {
+			g.GameTotal = schemaTotal
+			g.Tracked, g.EverCompleted, g.LastCompleted = old.Tracked, old.EverCompleted, old.LastCompleted
+		} else {
+			g = old
+			g.UnlockedKnown, g.TotalKnown = old.HasUnlocked(), old.HasTotal()
+			g.Known = false
+			if schemaTotal > g.GameTotal {
+				g.GameTotal, g.TotalKnown = schemaTotal, true
+			}
+		}
+		g.LegacySteamComplete = nil
+		g.SetsStale = len(g.Sets) > 0
+		g.LastChecked = timestamp(time.Now())
+		g.Error = ""
+		g.Warning = "Steam sources disagree on the number of achievements"
 	}
 	result := achievementCheck{Game: g, primaryErr: primary, fallbackErr: fallback}
 	result.Availability, result.StoreMissing = "", false

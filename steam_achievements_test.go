@@ -626,3 +626,40 @@ func TestEmptySchemaWithCommunityStats(t *testing.T) {
 		})
 	}
 }
+
+func achievementFixtures() map[string]string {
+	return map[string]string{
+		"GetGameAchievements":                   `{"response":{"schema_hash":2,"achievements":[{"internal_name":"a","internal_key":1},{"internal_name":"b","internal_key":2},{"internal_name":"c","internal_key":3}]}}`,
+		"GetSchemaForGame":                      `{"game":{"availableGameStats":{"achievements":[{"name":"a"},{"name":"b"}]}}}`,
+		"GetGlobalAchievementPercentagesForApp": `{"achievementpercentages":{"achievements":[{"name":"a"},{"name":"b"}]}}`,
+		"GetPlayerAchievements":                 `{"playerstats":{"success":true,"achievements":[{"apiname":"a","achieved":1},{"apiname":"b","achieved":1}]}}`}
+}
+
+func TestConflictingAchievementTotals(t *testing.T) {
+	f := achievementFixtures()
+	client := fixtureSteamClient(f)
+	ctx := context.Background()
+	hint := &AchievementProgress{Unlocked: 2, Total: 3}
+	for _, tracked := range []bool{false, true} {
+		old := Game{Name: "Example", Tracked: tracked, EverCompleted: tracked}
+		if tracked {
+			old.Known, old.GameTotal, old.MyTotal = true, 2, 2
+		}
+		g, err := client.achievementStats(ctx, Config{}, "101", old, hint)
+		if err != nil || !g.Known || g.GameTotal != 3 || g.MyTotal != 2 || g.Complete() ||
+			g.Tracked != tracked || g.EverCompleted != tracked || g.Warning == "" {
+			t.Fatal("Stale fallback established a completion", g, err)
+		}
+	}
+	old := Game{Name: "Example", Known: true, GameTotal: 3, MyTotal: 2}
+	delete(f, "GetGameAchievements")
+	g, err := client.achievementStats(ctx, Config{}, "101", old, hint)
+	if err != nil || g.Known || g.GameTotal != 3 || g.MyTotal != 2 || g.Warning == "" || g.Tracked {
+		t.Fatal("Conflicting hint did not preserve prior values", g, err)
+	}
+	hint.Total = 2
+	g, err = client.achievementStats(ctx, Config{}, "101", old, hint)
+	if err != nil || !g.Complete() || g.GameTotal != 2 || !g.Tracked {
+		t.Fatal("Confirmed reduction was rejected", g, err)
+	}
+}
