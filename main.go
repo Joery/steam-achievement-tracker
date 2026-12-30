@@ -29,16 +29,22 @@ func main() {
 		log.Fatal(e)
 	}
 	srv := &http.Server{Addr: *listen, Handler: a.router(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
-	go a.schedule()
-	go a.updateSchedule()
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdown)
-	}()
+	a.background(a.schedule)
+	a.background(a.updateSchedule)
+	stopped := make(chan error, 1)
 	log.Printf("Steam Achievement Tracker (SAT) v%s listening on %s", version, *listen)
-	if e = srv.ListenAndServe(); e != nil && e != http.ErrServerClosed {
+	go func() { stopped <- srv.ListenAndServe() }()
+	select {
+	case e = <-stopped:
+		stop()
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := a.shutdown(shutdown, srv); err != nil {
+		log.Print("Shutdown incomplete: ", err)
+	}
+	if e != nil && e != http.ErrServerClosed {
 		log.Fatal(e)
 	}
 }

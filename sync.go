@@ -42,7 +42,7 @@ func (a *App) restoreSyncSummary() {
 	message := a.db.LastSummary
 	a.syncState.Message = message
 	a.syncState.Warning = strings.Contains(message, "errors") || strings.Contains(message, "warnings") ||
-		strings.Contains(message, "failed") || strings.Contains(message, "paused")
+		strings.Contains(message, "failed") || strings.Contains(message, "paused") || strings.Contains(message, "interrupted")
 }
 
 func (a *App) startSync(id string) bool {
@@ -70,13 +70,16 @@ func (a *App) startSyncLocked(id string) bool {
 		msg = "Syncing " + a.db.Games[id].Name
 	}
 	a.syncState = SyncState{Running: true, Message: msg, Initial: id == "" && a.db.LastSync == "", Individual: id != ""}
-	go a.runSync(c, id)
+	a.background(func() { a.runSync(c, id) })
 	return true
 }
 
 func (a *App) runSync(c Config, only string) {
 	finish := func(msg string, complete bool, warning bool) {
 		a.mu.Lock()
+		if a.ctx.Err() != nil {
+			msg, complete, warning = "Sync interrupted", false, true
+		}
 		a.syncState.Running = false
 		a.syncState.Message = msg
 		a.syncState.Warning = warning
@@ -112,7 +115,7 @@ func (a *App) runSync(c Config, only string) {
 		if next != "" {
 			c := *a.config
 			a.syncState = SyncState{Running: true, Message: "Syncing queued game " + a.db.Games[next].Name, Individual: true}
-			go a.runSync(c, next)
+			a.background(func() { a.runSync(c, next) })
 		}
 		a.mu.Unlock()
 		a.wakeScheduler()
@@ -247,6 +250,10 @@ func (a *App) runSync(c Config, only string) {
 			hint = &p
 		}
 		g, e := a.steam.achievementStats(a.ctx, c, id, old, hint)
+		if a.ctx.Err() != nil {
+			finish("Sync interrupted", false, true)
+			return
+		}
 		a.mu.Lock()
 		cur := a.db.Games[id]
 		if e != nil {

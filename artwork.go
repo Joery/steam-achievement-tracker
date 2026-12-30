@@ -150,7 +150,7 @@ func (a *App) queueIcon(id string, refresh bool) {
 	}
 	a.iconPending[id] = true
 	a.mu.Unlock()
-	go func() {
+	a.background(func() {
 		select {
 		case a.iconSlots <- struct{}{}:
 		case <-a.ctx.Done():
@@ -166,7 +166,7 @@ func (a *App) queueIcon(id string, refresh bool) {
 		a.mu.Lock()
 		cur := a.db.Games[id]
 		changed := cur.IconHash != g.IconHash
-		if !changed {
+		if !changed && a.ctx.Err() == nil {
 			cur.IconAttempt = timestamp(time.Now())
 			if err != nil {
 				cur.IconError = err.Error()
@@ -187,5 +187,5 @@ func (a *App) queueIcon(id string, refresh bool) {
 		if changed {
 			a.queueIcon(id, false)
 		}
-	}()
+	})
 }

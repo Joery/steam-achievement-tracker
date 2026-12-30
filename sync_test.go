@@ -385,3 +385,46 @@ func TestFailedFullSyncSave(t *testing.T) {
 		t.Fatal("Missing retry after failed checkpoint", due)
 	}
 }
+
+func TestShutdownWaitsForInterruptedSync(t *testing.T) {
+	a, _, _ := newRouteTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.ctx = ctx
+	const last = "2026-01-01T00:00:00Z"
+	a.db.LastSync = last
+	started := make(chan struct{})
+	a.steam = &SteamClient{base: "https://example.test", client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(r.URL.Path, "/GetOwnedGames/"):
+			return testResponse(r, http.StatusOK, []byte(`{"response":{"games":[{"appid":101,"name":"Example"}]}}`)), nil
+		case strings.Contains(r.URL.Path, "/GetGameAchievements/"):
+			close(started)
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		default:
+			return testResponse(r, http.StatusNotFound, nil), nil
+		}
+	})}}
+	if !a.startSync("") {
+		t.Fatal("Full sync did not start")
+	}
+	select {
+	case <-started:
+		cancel()
+	case <-time.After(5 * time.Second):
+		t.Fatal("Sync did not reach the achievement request")
+	}
+	deadline, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if err := a.shutdown(deadline, &http.Server{}); err != nil {
+		t.Fatal(err)
+	}
+	var db Database
+	if err := readJSON(filepath.Join(a.dir, "games.json"), &db); err != nil {
+		t.Fatal(err)
+	}
+	if db.LastSync != last || db.LastSummary != "Sync interrupted" || db.Games["101"].Name != "Example" || db.Games["101"].Error != "" {
+		t.Fatal("Shutdown lost the checkpoint or recorded a misleading result", db)
+	}
+}

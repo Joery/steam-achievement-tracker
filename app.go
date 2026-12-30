@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,6 +19,7 @@ type App struct {
 	iconSlots       chan struct{}
 	dir             string
 	mu              sync.Mutex
+	workers         sync.WaitGroup
 	config          *Config
 	db              Database
 	ctx             context.Context
@@ -130,4 +132,29 @@ func (a *App) configured() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.config != nil
+}
+
+func (a *App) background(work func()) {
+	a.workers.Add(1)
+	go func() {
+		defer a.workers.Done()
+		work()
+	}()
+}
+
+func (a *App) shutdown(ctx context.Context, srv *http.Server) error {
+	if err := srv.Shutdown(ctx); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() {
+		a.workers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

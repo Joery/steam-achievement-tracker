@@ -22,7 +22,7 @@ func (a *App) schedule() {
 	}
 	a.mu.Unlock()
 	if startupProfile != nil {
-		go a.refreshProfile(*startupProfile)
+		a.background(func() { a.refreshProfile(*startupProfile) })
 	}
 	for _, id := range ids {
 		a.queueIcon(id, false)
