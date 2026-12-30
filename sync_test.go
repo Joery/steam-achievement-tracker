@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -362,5 +363,25 @@ func TestLargeSyncNoteCounts(t *testing.T) {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("Expected %q", want)
 		}
+	}
+}
+
+func TestFailedFullSyncSave(t *testing.T) {
+	a, _, _ := newRouteTestApp(t)
+	a.steam = fixtureSteamClient(map[string]string{"GetOwnedGames": `{"response":{"game_count":0}}`})
+	if err := os.Mkdir(filepath.Join(a.dir, "games.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	last := timestamp(time.Now().Add(-time.Minute))
+	counts := &SyncCounts{Total: 7}
+	a.db.LastSync, a.db.LastCounts, a.db.LastSummary = last, counts, "Previous scan"
+	start := time.Now()
+	a.runSync(*a.config, "")
+	if a.db.LastSync != last || a.db.LastCounts != counts || a.db.LastSummary != "Previous scan" || !a.syncState.Warning {
+		t.Fatal("Failed checkpoint replaced the saved summary", a.db, a.syncState)
+	}
+	due, ok := a.nextScheduledLocked(time.Now())
+	if !ok || due.Before(start.Add(syncRetryDelay)) || due.After(time.Now().Add(syncRetryDelay)) {
+		t.Fatal("Missing retry after failed checkpoint", due)
 	}
 }

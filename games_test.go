@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,5 +119,32 @@ func TestRefreshViewAndQueue(t *testing.T) {
 				t.Fatal("Unexpected individual sync queue")
 			}
 		})
+	}
+}
+
+func TestFailedVisibilityChange(t *testing.T) {
+	a, h, c := newRouteTestApp(t)
+	a.db.Games["101"] = Game{Tracked: true, Name: "Visible"}
+	if err := a.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(a.dir, "games.json")
+	if err := os.Mkdir(path+".bak", 0700); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, testFormRequest("/hide", url.Values{"csrf": {"csrf"}, "id": {"101"}}, c))
+	if w.Code != http.StatusInternalServerError || a.db.Games["101"].Hidden {
+		t.Fatal("Failed hide changed the live record", w.Code)
+	}
+	if err := os.Remove(path + ".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+	var db Database
+	if err := readJSON(path, &db); err != nil || db.Games["101"].Name != "Visible" || db.Games["101"].Hidden {
+		t.Fatal("Failed change leaked into the next save", err)
 	}
 }

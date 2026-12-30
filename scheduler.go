@@ -75,7 +75,7 @@ func (a *App) nextScheduledLocked(now time.Time) (time.Time, bool) {
 	if last, err := time.Parse(time.RFC3339, a.db.LastSync); err == nil {
 		due = last.Add(time.Duration(a.config.intervalHours()) * time.Hour)
 	}
-	if a.syncRetryAt.After(due) {
+	if !a.syncRetryAt.IsZero() {
 		due = a.syncRetryAt
 	}
 	return due, true

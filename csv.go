@@ -219,6 +219,7 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	historical := r.FormValue("historical") == "1"
+	updates := make(map[string]Game, len(rows))
 	a.mu.Lock()
 	for _, row := range rows {
 		g, exists := a.db.Games[row.ID]
@@ -259,9 +260,9 @@ func (a *App) importGames(w http.ResponseWriter, r *http.Request, s Session) {
 				g.LastCompleted = g.LastAchievement
 			}
 		}
-		a.db.Games[row.ID] = g
+		updates[row.ID] = g
 	}
-	e = a.saveLocked()
+	e = a.saveGamesLocked(updates)
 	a.mu.Unlock()
 	if e != nil {
 		http.Error(w, "Could not save imported data", 500)

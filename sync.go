@@ -80,6 +80,7 @@ func (a *App) runSync(c Config, only string) {
 		a.syncState.Running = false
 		a.syncState.Message = msg
 		a.syncState.Warning = warning
+		previous := a.db
 		if only == "" {
 			a.db.LastSummary = msg
 			if complete {
@@ -90,6 +91,12 @@ func (a *App) runSync(c Config, only string) {
 			}
 		}
 		if e := a.saveLocked(); e != nil {
+			if only == "" {
+				a.db.LastSync = previous.LastSync
+				a.db.LastSummary = previous.LastSummary
+				a.db.LastCounts = previous.LastCounts
+				a.syncRetryAt = time.Now().Add(syncRetryDelay)
+			}
 			a.syncState.Message = "Could not persist sync, check data volume"
 			a.syncState.Warning = true
 			log.Print("Save failed: ", e)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 )
@@ -144,4 +145,15 @@ func (a *App) saveLocked() error {
 		a.db.Games[id] = g
 	}
 	return writeJSON(filepath.Join(a.dir, "games.json"), a.db, true)
+}
+
+func (a *App) saveGamesLocked(updates map[string]Game) error {
+	previous := a.db.Games
+	a.db.Games = maps.Clone(previous)
+	maps.Copy(a.db.Games, updates)
+	if err := a.saveLocked(); err != nil {
+		a.db.Games = previous
+		return err
+	}
+	return nil
 }

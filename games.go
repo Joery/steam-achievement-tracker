@@ -34,8 +34,7 @@ func (a *App) track(w http.ResponseWriter, r *http.Request, s Session) {
 		g.Name = name
 		g.NameOverride = true
 	}
-	a.db.Games[id] = g
-	e := a.saveLocked()
+	e := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()
 	if e != nil {
 		http.Error(w, "Could not save tracking list", 500)
@@ -68,8 +67,7 @@ func (a *App) renameGame(w http.ResponseWriter, r *http.Request, s Session) {
 		g.Name = name
 		g.NameOverride = true
 	}
-	a.db.Games[id] = g
-	err := a.saveLocked()
+	err := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()
 	if err != nil {
 		http.Error(w, "Could not save game name", 500)
@@ -99,8 +97,7 @@ func (a *App) hide(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	g.Hidden = r.FormValue("action") != "unhide"
-	a.db.Games[id] = g
-	e := a.saveLocked()
+	e := a.saveGamesLocked(map[string]Game{id: g})
 	a.mu.Unlock()
 	if e != nil {
 		http.Error(w, "Could not save visibility", 500)

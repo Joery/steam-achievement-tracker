@@ -161,3 +161,13 @@ func newRouteTestApp(t *testing.T) (*App, http.Handler, *http.Cookie) {
 	a.sessions["test"] = Session{CSRF: "csrf", Expires: time.Now().Add(time.Hour)}
 	return a, a.router(), &http.Cookie{Name: "sat_session", Value: "test"}
 }
+
+func fixtureSteamClient(f map[string]string) *SteamClient {
+	return &SteamClient{base: "https://example.test", client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		p := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/")+"/", "/", 3)[1]
+		if raw, ok := f[p]; ok {
+			return testResponse(r, http.StatusOK, []byte(raw)), nil
+		}
+		return testResponse(r, http.StatusNotFound, nil), nil
+	})}}
+}
