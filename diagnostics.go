@@ -232,7 +232,7 @@ func (a *App) diagnostics(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Error(w, "Invalid App ID", 400)
 		return
 	}
-	if !a.rateLimitLogin() {
+	if !a.diagnosticLimit.allow() {
 		http.Error(w, "Too many requests", 429)
 		return
 	}

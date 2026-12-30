@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -274,5 +275,27 @@ func TestDiagnosticAchievementAvailability(t *testing.T) {
 				t.Fatal("Diagnostics changed the stored game")
 			}
 		})
+	}
+}
+
+func TestIndependentDiagnosticLimit(t *testing.T) {
+	a, h, cookie := newRouteTestApp(t)
+	a.config.APIKey = ""
+	post := func(path string) int {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, testFormRequest(path, url.Values{"csrf": {"csrf"}, "id": {"101"}}, cookie))
+		return w.Code
+	}
+	for i := 0; i < 8; i++ {
+		if status := post("/diagnostics"); status != http.StatusOK {
+			t.Fatal("Diagnostics blocked early", status)
+		}
+	}
+	if status := post("/diagnostics"); status != http.StatusTooManyRequests {
+		t.Fatal("Diagnostic limit missing", status)
+	}
+	if status := post("/settings"); status != http.StatusBadRequest || a.loginLimit.attempts != 1 {
+		t.Fatal("Settings did not reach password verification", status)
 	}
 }

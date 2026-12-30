@@ -132,7 +132,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", 403)
 		return
 	}
-	if !a.rateLimitLogin() {
+	if !a.loginLimit.allow() {
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "Too many login attempts. Try again in a minute.", 429)
 		return

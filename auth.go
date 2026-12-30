@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -112,17 +113,23 @@ func validFormToken(r *http.Request) bool {
 	return e == nil && len(c.Value) == 64 && subtle.ConstantTimeCompare([]byte(c.Value), []byte(r.FormValue("csrf"))) == 1
 }
 
-func (a *App) rateLimitLogin() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+type requestLimit struct {
+	mu       sync.Mutex
+	window   time.Time
+	attempts int
+}
+
+func (l *requestLimit) allow() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	now := time.Now()
-	if now.Sub(a.loginWindow) > time.Minute {
-		a.loginWindow = now
-		a.loginAttempts = 0
+	if now.Sub(l.window) > time.Minute {
+		l.window = now
+		l.attempts = 0
 	}
-	if a.loginAttempts >= 8 {
+	if l.attempts >= 8 {
 		return false
 	}
-	a.loginAttempts++
+	l.attempts++
 	return true
 }

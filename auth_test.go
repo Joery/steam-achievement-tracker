@@ -206,15 +206,15 @@ func TestLoginRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 8; i++ {
-		if !a.rateLimitLogin() {
+		if !a.loginLimit.allow() {
 			t.Fatal("Rate limit rejected a permitted attempt", i+1)
 		}
 	}
-	if a.rateLimitLogin() {
+	if a.loginLimit.allow() {
 		t.Fatal("Ninth attempt was not limited")
 	}
-	a.loginWindow = time.Now().Add(-time.Minute - time.Second)
-	if !a.rateLimitLogin() || a.loginAttempts != 1 {
+	a.loginLimit.window = time.Now().Add(-time.Minute - time.Second)
+	if !a.loginLimit.allow() || a.loginLimit.attempts != 1 {
 		t.Fatal("Rate limit did not reset after one minute")
 	}
 }

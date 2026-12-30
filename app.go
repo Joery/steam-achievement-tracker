@@ -24,8 +24,8 @@ type App struct {
 	db              Database
 	ctx             context.Context
 	sessions        map[string]Session
-	loginWindow     time.Time
-	loginAttempts   int
+	loginLimit      requestLimit
+	diagnosticLimit requestLimit
 	setupMu         sync.Mutex
 	steam           *SteamClient
 	templates       *template.Template

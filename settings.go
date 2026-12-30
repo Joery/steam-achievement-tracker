@@ -30,7 +30,7 @@ func (a *App) settingsSubmit(w http.ResponseWriter, r *http.Request, s Session) 
 		w.WriteHeader(400)
 		a.render(w, "login", FormPage{Title: "Settings", Settings: true, CSRF: s.CSRF, Error: msg, TimeZone: c.TimeZone, SteamName: c.SteamName, SteamID: c.SteamID, Version: version})
 	}
-	if !a.rateLimitLogin() {
+	if !a.loginLimit.allow() {
 		http.Error(w, "Too many attempts. Try again in a minute.", 429)
 		return
 	}
