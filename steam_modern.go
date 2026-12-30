@@ -98,9 +98,6 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 		if progress != nil && progress.Unlocked > 0 {
 			return old, schemaTotal, errors.New("GetUserAchievements: Empty states contradict batch progress")
 		}
-		if old.HasUnlocked() && old.MyTotal > 0 {
-			return old, schemaTotal, errors.New("GetUserAchievements: Empty states would erase previously recorded unlocks")
-		}
 		for _, group := range player.Groups {
 			if (group.Complete != nil && *group.Complete) || group.Time > 0 {
 				return old, schemaTotal, errors.New("GetUserAchievements: Empty states contradict completed groups")
@@ -139,6 +136,9 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 			}
 		}
 	}
+	if got == 0 && old.MyTotal > 0 && (len(player.Achievements) == 0 || progress == nil || progress.Total != len(defs)) {
+		return old, schemaTotal, errors.New("GetUserAchievements: Zero would erase previously recorded unlocks")
+	}
 	if got == 0 && progress != nil && progress.Unlocked > 0 {
 		return old, schemaTotal, errors.New("GetUserAchievements: Zero unlocks contradict batch progress")
 	}
@@ -161,10 +161,7 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 	g.LastChecked = timestamp(time.Now())
 	g.Error = ""
 	g.Warning = ""
-	g.LastAchievement = ""
-	if latest > 0 {
-		g.LastAchievement = timestamp(time.Unix(latest, 0))
-	}
+	g.LastAchievement = lastUnlockDate(old.LastAchievement, old.MyTotal, got, latest)
 	if earliest > 0 {
 		g.FirstAchievement = earlierDate(g.FirstAchievement, timestamp(time.Unix(earliest, 0)))
 	}
@@ -220,9 +217,8 @@ func (s *SteamClient) modernAchievementStats(ctx context.Context, c Config, id s
 				set.Name = "Set " + set.ID
 			}
 		}
-		if groupTime[id] > 0 {
-			set.LastAchievement = timestamp(time.Unix(groupTime[id], 0))
-		}
+		prior := previous[set.ID]
+		set.LastAchievement = lastUnlockDate(prior.LastAchievement, prior.Unlocked, set.Unlocked, groupTime[id])
 		if set.Unlocked == set.Total {
 			set.LastCompleted = set.LastAchievement
 		}

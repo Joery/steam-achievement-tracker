@@ -198,6 +198,7 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 	if (ge != nil || se != nil) && old.Known && len(all) < old.GameTotal {
 		return old, errors.New("Partial response would reduce total")
 	}
+	old.LastAchievement = lastUnlockDate(old.LastAchievement, old.MyTotal, len(got), latest)
 	old.MyTotal = len(got)
 	old.GameTotal = len(all)
 	old.Known = true
@@ -208,10 +209,6 @@ func (s *SteamClient) fallbackAchievementStats(ctx context.Context, c Config, id
 	old.LastChecked = timestamp(time.Now())
 	if ge != nil || se != nil {
 		old.Warning = "One achievement definition endpoint was unavailable"
-	}
-	old.LastAchievement = ""
-	if latest > 0 {
-		old.LastAchievement = timestamp(time.Unix(latest, 0))
 	}
 	if earliest > 0 {
 		old.FirstAchievement = earlierDate(old.FirstAchievement, timestamp(time.Unix(earliest, 0)))

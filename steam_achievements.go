@@ -158,3 +158,13 @@ func (s *SteamClient) checkAchievements(ctx context.Context, c Config, id string
 	result.err = nil
 	return result
 }
+
+func lastUnlockDate(previous string, before, now int, latest int64) string {
+	if latest > 0 {
+		return timestamp(time.Unix(latest, 0))
+	}
+	if now > 0 && before == now {
+		return previous
+	}
+	return ""
+}

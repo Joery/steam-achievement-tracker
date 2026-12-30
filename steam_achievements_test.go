@@ -663,3 +663,34 @@ func TestConflictingAchievementTotals(t *testing.T) {
 		t.Fatal("Confirmed reduction was rejected", g, err)
 	}
 }
+
+func TestUnlockHistoryAcrossProviders(t *testing.T) {
+	f := achievementFixtures()
+	client := fixtureSteamClient(f)
+	ctx := context.Background()
+	old := Game{Name: "Example", Known: true, MyTotal: 2, GameTotal: 3, LastAchievement: "2026-01-01T00:00:00Z"}
+	delete(f, "GetPlayerAchievements")
+	f["GetUserAchievements"] = `{"response":{"schema_hash":2,"achievements":[{"internal_key":1},{"internal_key":2},{"internal_key":3}]}}`
+	g, err := client.achievementStats(ctx, Config{}, "101", old, nil)
+	if err == nil || g.MyTotal != 2 || g.LastAchievement != old.LastAchievement {
+		t.Fatal("Unconfirmed zero erased progress", g, err)
+	}
+	g, err = client.achievementStats(ctx, Config{}, "101", old, &AchievementProgress{Total: 3})
+	if err != nil || !g.Known || g.MyTotal != 0 || g.LastAchievement != "" {
+		t.Fatal("Confirmed reset rejected", g, err)
+	}
+	f["GetUserAchievements"] = `{"response":{"schema_hash":2,"achievements":[{"internal_key":1,"unlocked":true},{"internal_key":2,"unlocked":true}]}}`
+	g, err = client.achievementStats(ctx, Config{}, "101", old, nil)
+	if err != nil || g.LastAchievement != old.LastAchievement {
+		t.Fatal("Missing modern timestamps erased the date", g, err)
+	}
+	f = achievementFixtures()
+	delete(f, "GetGameAchievements")
+	g, err = fixtureSteamClient(f).achievementStats(ctx, Config{}, "101", old, nil)
+	if err != nil || g.LastAchievement != old.LastAchievement {
+		t.Fatal("Missing fallback timestamps erased the date", g, err)
+	}
+	if lastUnlockDate(old.LastAchievement, 2, 3, 0) != "" {
+		t.Fatal("New unlock inherited an unverified date")
+	}
+}
