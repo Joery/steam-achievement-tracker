@@ -2,17 +2,19 @@
 Self-hosted Steam Achievement Tracker (SAT) written in Go and deployable with Docker.
 
 ## Features
-- Full Steam library sync and automatic tracking of completed games.
-- Previously completed games remain tracked when new achievements are added.
+- Automatic tracking of 100% completed Steam games.
+- Previously completed games are flagged for recompletion when new achievements are added.
+- Full Steam library sync with configurable automatic sync intervals and individual game refreshes.
+- Support for private Steam profiles using your own Steam API key, where permitted by Steam.
+- Track achievement totals, completion percentages and the date of the last unlocked achievement.
+- Individual achievement set tracking, including base game and DLC achievements where available.
+- Separate Steam-recognised completion status and full 100% completion tracking.
 - Manually add incomplete games from your library or by Steam App ID.
-- Track achievement totals, progress, completion status and the date of the last achievement.
-- Locally stored Steam game icons.
-- Searchable and sortable dashboard with status filters and a light/dark toggle.
-- Annual achievement completion statistics.
-- CSV import and export with duplicate App ID validation.
-- Achievement set tracking, including DLC achievements when available.
-- Hide and unhide games.
-- Encrypted Steam API key storage.
+- Searchable and sortable dashboard with status filters and light and dark modes.
+- Annual completion statistics for games and additional achievement sets.
+- Hide games from the main dashboard, statistics and exports while keeping them in sync.
+- CSV import and export.
+- Password protection and encrypted Steam API key storage.
 
 ## Getting Started
 
