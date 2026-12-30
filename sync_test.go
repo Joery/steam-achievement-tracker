@@ -59,7 +59,10 @@ func TestQueueIndividualSync(t *testing.T) {
 	}
 	a.config = &Config{TimeZone: "UTC", APIKey: strings.Repeat("a", 32)}
 	a.syncState.Running = true
-	if !a.startSync("123") || !a.startSync("123") || a.startSync("") || len(a.pending) != 1 || !a.pending["123"] {
+	first := a.startSync("123")
+	repeated := a.startSync("123")
+	full := a.startSync("")
+	if !first || !repeated || full || len(a.pending) != 1 || !a.pending["123"] {
 		t.Fatal("Individual queue not deduplicated")
 	}
 }
