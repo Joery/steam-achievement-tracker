@@ -283,3 +283,29 @@ func TestSteamBatchBoundary(t *testing.T) {
 		t.Fatalf("Expected one valid hint and a second-batch failure, got %v, %v", hints, err)
 	}
 }
+
+func TestLibraryResponseCompleteness(t *testing.T) {
+	for _, raw := range []string{
+		`{"response":{"game_count":3}}`,
+		`{"response":{"game_count":2,"games":[{"appid":101}]}}`,
+		`{"response":{"game_count":1,"games":[{}]}}`,
+		`{"response":{"games":[{"appid":101},{"appid":101}]}}`,
+	} {
+		client := fixtureSteamClient(map[string]string{"GetOwnedGames": raw})
+		if _, err := client.owned(context.Background(), Config{}); err == nil {
+			t.Fatal("Incomplete library accepted", raw)
+		}
+	}
+	a, _, _ := newRouteTestApp(t)
+	a.steam = fixtureSteamClient(map[string]string{"GetOwnedGames": `{"response":{"game_count":3}}`})
+	const last = "2026-01-01T00:00:00Z"
+	a.db.LastSync = last
+	a.runSync(*a.config, "")
+	if a.db.LastSync != last || !a.syncState.Warning || a.db.LastCounts != nil {
+		t.Fatal("Incomplete response advanced the full sync", a.db)
+	}
+	client := fixtureSteamClient(map[string]string{"GetOwnedGames": `{"response":{"game_count":0}}`})
+	if games, err := client.owned(context.Background(), Config{}); err != nil || len(games) != 0 {
+		t.Fatal("Empty library rejected", games, err)
+	}
+}

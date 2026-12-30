@@ -34,6 +34,16 @@ func (s *SteamClient) owned(ctx context.Context, c Config) ([]OwnedGame, error) 
 		if reply.Response.Count == nil && reply.Response.Games == nil {
 			return nil, errors.New("Steam library is not accessible with this API-key.")
 		}
+		if count := reply.Response.Count; count != nil && *count != len(reply.Response.Games) {
+			return nil, errors.New("Steam returned an incomplete library")
+		}
+		seen := make(map[uint32]bool, len(reply.Response.Games))
+		for _, game := range reply.Response.Games {
+			if game.AppID == 0 || seen[game.AppID] {
+				return nil, errors.New("Steam returned an invalid or duplicate library App ID")
+			}
+			seen[game.AppID] = true
+		}
 		return reply.Response.Games, nil
 	}
 	games, err := fetch()
