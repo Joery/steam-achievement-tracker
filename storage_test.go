@@ -60,3 +60,34 @@ func TestHousekeepingWithoutDatabase(t *testing.T) {
 		t.Fatal("Icon removed without a database")
 	}
 }
+
+func TestInvalidDatabasePreservesFiles(t *testing.T) {
+	for _, raw := range []string{
+		"null", "{}", "{\"schema_version\":2}", "{\"schema_version\":2,\"games\":null}",
+		"{\"schema_version\":2,\"games\":{\"01\":{}}}", "{\"schema_version\":2,\"games\":{\"101\":null}}",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := prepareDataDir(dir); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{"games.json": raw, "games.json.bak": "Previous backup", "icons/101.jpg": "Cached icon"}
+			for name, body := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := newApp(context.Background(), dir, newSteamClient()); err == nil {
+				t.Fatal("Invalid database accepted")
+			}
+			if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: databaseSchema, Games: map[string]Game{}}, true); err == nil {
+				t.Fatal("Invalid database replaced")
+			}
+			for name, want := range files {
+				if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
+					t.Fatalf("Changed %s: %v", name, err)
+				}
+			}
+		})
+	}
+}

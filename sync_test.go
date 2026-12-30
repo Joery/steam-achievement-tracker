@@ -130,7 +130,7 @@ func TestCompactSyncSummary(t *testing.T) {
 		t.Fatalf("Got %q, want %q", got, want)
 	}
 	dir := t.TempDir()
-	if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: 1, LastSummary: old}, false); err != nil {
+	if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: 1, Games: map[string]Game{}, LastSummary: old}, false); err != nil {
 		t.Fatal(err)
 	}
 	a, err := newApp(context.Background(), dir, newSteamClient())

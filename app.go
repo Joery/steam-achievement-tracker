@@ -53,26 +53,21 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	legacy := struct {
-		Database
-		ProfileName string `json:"profile_name,omitempty"`
-	}{Database: a.db}
-	dbExists := true
-	if e := readJSON(filepath.Join(dir, "games.json"), &legacy); e != nil {
-		if !errors.Is(e, os.ErrNotExist) {
-			return nil, fmt.Errorf("Database could not be loaded: %w", e)
+	dbPath := filepath.Join(dir, "games.json")
+	raw, err := os.ReadFile(dbPath)
+	dbExists := err == nil
+	var legacy databaseFile
+	if dbExists {
+		legacy, err = decodeDatabase(raw)
+		if err != nil {
+			return nil, fmt.Errorf("Database could not be loaded: %w", err)
 		}
-		dbExists = false
-	}
-	a.db = legacy.Database
-	if a.db.Version != 1 && a.db.Version != databaseSchema {
-		return nil, errors.New("Unsupported games.json schema")
+		a.db = legacy.Database
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("Database could not be loaded: %w", err)
 	}
 	migrateDB := a.db.Version != databaseSchema
 	a.db.Version = databaseSchema
-	if a.db.Games == nil {
-		a.db.Games = map[string]Game{}
-	}
 	if a.config != nil && legacy.ProfileName != "" && c.SteamName != legacy.ProfileName {
 		c.SteamName = legacy.ProfileName
 		migrateConfig = true

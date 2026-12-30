@@ -8,6 +8,37 @@ import (
 	"path/filepath"
 )
 
+type databaseFile struct {
+	Database
+	ProfileName string `json:"profile_name,omitempty"`
+}
+
+func decodeDatabase(data []byte) (databaseFile, error) {
+	var file databaseFile
+	var disk struct {
+		*databaseFile
+		Games map[string]*Game `json:"games"`
+	}
+	disk.databaseFile = &file
+	if err := json.Unmarshal(data, &disk); err != nil {
+		return file, fmt.Errorf("Invalid JSON in games.json: %w", err)
+	}
+	if file.Version != 1 && file.Version != databaseSchema {
+		return file, errors.New("Unsupported or missing games.json schema")
+	}
+	if disk.Games == nil {
+		return file, errors.New("Missing games object in games.json")
+	}
+	file.Games = make(map[string]Game, len(disk.Games))
+	for id, g := range disk.Games {
+		if !validAppID(id) || g == nil {
+			return file, fmt.Errorf("Invalid game record in games.json for App ID %q", id)
+		}
+		file.Games[id] = *g
+	}
+	return file, nil
+}
+
 func readJSON(path string, value any) error {
 	b, e := os.ReadFile(path)
 	if e != nil {
@@ -56,7 +87,10 @@ func writeJSON(path string, value any, backup bool) error {
 	}
 	b = append(b, '\n')
 	if backup {
-		if old, e := os.ReadFile(path); e == nil && json.Valid(old) {
+		if old, e := os.ReadFile(path); e == nil {
+			if _, err := decodeDatabase(old); err != nil {
+				return fmt.Errorf("Refusing to replace invalid %s or its backup: %w", filepath.Base(path), err)
+			}
 			if e = atomicWrite(path+".bak", old); e != nil {
 				return e
 			}
