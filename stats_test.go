@@ -52,3 +52,22 @@ func TestEarliestAchievementDate(t *testing.T) {
 		}
 	}
 }
+
+func TestAnnualStatsWithStaleSets(t *testing.T) {
+	g := Game{Tracked: true, Known: true, MyTotal: 2, GameTotal: 2, LastCompleted: "2026-01-01",
+		SetsStale: true, Sets: []AchievementSet{{ID: "0", Base: true, Unlocked: 1, Total: 2}}}
+	check := func(year int) {
+		t.Helper()
+		years, unknown := annualStats(Database{Games: map[string]Game{"101": g}}, time.UTC)
+		if len(years) != 1 || years[0] != (YearStat{Year: year, Games: 1}) || unknown != 0 {
+			t.Fatal("Incorrect base completion", years, unknown)
+		}
+	}
+	check(2026)
+	g.Sets[0].Unlocked = 2
+	check(2026)
+	g.Sets[0].LastCompleted = "2025-01-01"
+	check(2025)
+	g.SetsStale = false
+	check(2025)
+}

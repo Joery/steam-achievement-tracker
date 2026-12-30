@@ -55,7 +55,14 @@ func annualStats(db Database, tz *time.Location) ([]YearStat, int) {
 			if s.Base {
 				baseCounted = true
 			}
-			add(s.LastCompleted, s.Base)
+			date := s.LastCompleted
+			if s.Base && g.SetsStale && date == "" {
+				date = g.LastCompleted
+			}
+			add(date, s.Base)
+		}
+		if g.SetsStale && !baseCounted && (g.EverCompleted || g.Complete()) {
+			add(g.LastCompleted, true)
 		}
 	}
 	out := make([]YearStat, 0, len(years))
