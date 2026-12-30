@@ -16,6 +16,8 @@ Self-hosted Steam Achievement Tracker (SAT) written in Go and deployable with Do
 - CSV import and export.
 - Password protection and encrypted Steam API key storage.
 
+![Steam Achievement Tracker](.github/dashboard.png)
+
 ## Getting Started
 
 ### Installation
