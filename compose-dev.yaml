@@ -14,7 +14,7 @@ services:
       PUID: "${PUID:-10001}"
       PGID: "${PGID:-10001}"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
     security_opt:
       - no-new-privileges=true
