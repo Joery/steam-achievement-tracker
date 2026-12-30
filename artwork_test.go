@@ -73,6 +73,7 @@ func TestIconCommunityHashAndSquareCache(t *testing.T) {
 	if err := writeJSON(filepath.Join(dir, "games.json"), Database{Version: 1, Games: map[string]Game{"5401810": {Tracked: true, IconAttempt: "2026-01-01T00:00:00Z"}}}, false); err != nil {
 		t.Fatal(err)
 	}
+	credentialFixture(t, dir, false)
 	app, err := newApp(context.Background(), dir, client)
 	if err != nil {
 		t.Fatal(err)

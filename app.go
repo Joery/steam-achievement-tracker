@@ -66,6 +66,16 @@ func newApp(ctx context.Context, dir string, steam *SteamClient) (*App, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("Database could not be loaded: %w", err)
 	}
+	if a.config == nil && (len(a.db.Games) != 0 || legacy.ProfileName != "") {
+		return nil, errors.New("Found game data without config.json. Restore the matching configuration and secret.key or start with an empty data directory")
+	}
+	if !dbExists || a.config == nil {
+		if _, err := os.Stat(dbPath + ".bak"); err == nil {
+			return nil, errors.New("Found games.json.bak with incomplete storage. Restore the matching data directory before starting")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("Could not check the database backup: %w", err)
+		}
+	}
 	migrateDB := a.db.Version != databaseSchema
 	a.db.Version = databaseSchema
 	if a.config != nil && legacy.ProfileName != "" && c.SteamName != legacy.ProfileName {

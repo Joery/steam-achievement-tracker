@@ -91,3 +91,22 @@ func TestInvalidDatabasePreservesFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestIncompleteStorageRestore(t *testing.T) {
+	for _, file := range []string{"games.json", "games.json.bak"} {
+		t.Run(file, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, file)
+			const raw = `{"schema_version":1,"games":{"101":{"name":"Old game"}}}`
+			if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := newApp(context.Background(), dir, newSteamClient()); err == nil {
+				t.Fatal("Partial restore was treated as a fresh setup")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != raw {
+				t.Fatal("Existing data changed", err)
+			}
+		})
+	}
+}
